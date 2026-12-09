@@ -98,5 +98,7 @@ internal sealed class ModernComboBox : ComboBox
         var y = area.Top + area.Height / 2F;
         graphics.DrawLines(arrow, new[] { new PointF(x - 3 * scale, y - scale),
             new PointF(x, y + 2 * scale), new PointF(x + 3 * scale, y - scale) });
+        if (Enabled && (Focused || DroppedDown))
+            SettingsShape.DrawFocusUnderline(graphics, new Rectangle(0, 0, Width - 1, Height), scale);
     }
 }

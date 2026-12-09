@@ -18,6 +18,17 @@ internal static class SettingsShape
         path.CloseFigure();
         return path;
     }
+
+    internal static void DrawFocusUnderline(Graphics graphics, Rectangle bounds, float scale)
+    {
+        var inset = Math.Max(3, (int)Math.Round(6 * scale));
+        var thickness = Math.Max(2, (int)Math.Round(2 * scale));
+        using var pen = new Pen(SystemInformation.HighContrast ? SystemColors.Highlight : UiDesignTokens.Accent,
+            thickness) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+        if (bounds.Width > inset * 2)
+            graphics.DrawLine(pen, bounds.Left + inset, bounds.Bottom - thickness,
+                bounds.Right - inset, bounds.Bottom - thickness);
+    }
 }
 
 internal sealed class SettingsGroupBox : GroupBox
@@ -54,9 +65,10 @@ internal sealed class SettingsTextField : BufferedPanel
     {
         Editor = editor;
         TabIndex = editor.TabIndex;
-        BackColor = UiDesignTokens.SurfaceSubtle;
+        BackColor = SystemInformation.HighContrast ? SystemColors.Window : UiDesignTokens.Surface;
         editor.BorderStyle = BorderStyle.None;
         editor.BackColor = BackColor;
+        if (SystemInformation.HighContrast) editor.ForeColor = SystemColors.WindowText;
         editor.AutoSize = false;
         editor.Anchor = AnchorStyles.Top | AnchorStyles.Left;
         Controls.Add(editor);
@@ -75,9 +87,17 @@ internal sealed class SettingsTextField : BufferedPanel
     protected override void OnPaint(PaintEventArgs e)
     {
         base.OnPaint(e);
-        if (Width < 2 || Height < 2) return;
-        using var border = new Pen(Editor.Focused ? UiDesignTokens.Accent : UiDesignTokens.BorderStrong);
-        e.Graphics.DrawRectangle(border, 0, 0, Width - 1, Height - 1);
+        if (Width < 4 || Height < 4) return;
+        var scale = DeviceDpi / 96F;
+        e.Graphics.Clear(Parent?.BackColor ?? UiDesignTokens.PageBackground);
+        e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+        var bounds = new Rectangle(1, 1, Width - 3, Height - 3);
+        using var shape = SettingsShape.Rounded(bounds, 5 * scale);
+        using var fill = new SolidBrush(BackColor);
+        using var border = new Pen(SystemInformation.HighContrast ? SystemColors.WindowText : UiDesignTokens.BorderStrong);
+        e.Graphics.FillPath(fill, shape);
+        e.Graphics.DrawPath(border, shape);
+        if (Editor.Focused) SettingsShape.DrawFocusUnderline(e.Graphics, bounds, scale);
     }
 }
 

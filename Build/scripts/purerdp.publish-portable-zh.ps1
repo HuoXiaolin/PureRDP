@@ -80,10 +80,11 @@ foreach ($file in $stageFiles) {
 }
 # Keep relative README image links valid in every delivered README location.
 # The source root gets the same docs through the source-file list below.
-$screenshots = Join-Path $repoRoot 'docs\screenshots'
-if (Test-Path -LiteralPath $screenshots) {
-    foreach ($asset in Get-ChildItem -LiteralPath $screenshots -File) {
-        $relative = "docs\screenshots\$($asset.Name)"
+foreach ($assetFolder in @('docs\screenshots', 'docs\sponsor')) {
+    $assets = Join-Path $repoRoot $assetFolder
+    if (-not (Test-Path -LiteralPath $assets -PathType Container)) { continue }
+    foreach ($asset in Get-ChildItem -LiteralPath $assets -File) {
+        $relative = Join-Path $assetFolder $asset.Name
         Copy-RelativeFile $asset.FullName $relative $stageDirectory
         Copy-RelativeFile $asset.FullName $relative $releaseFolder
         Copy-RelativeFile $asset.FullName "outputs\$Version-independent-preview\$relative" $sourceFolder
@@ -93,6 +94,18 @@ if (Test-Path -LiteralPath $screenshots) {
 foreach ($file in $sourceFiles | Sort-Object FullName -Unique) {
     Copy-RelativeFile $file.FullName $file.FullName.Substring($repoRoot.Length + 1) $sourceFolder
 }
+function Write-Sha256Manifest([string]$root) {
+    $manifest = Join-Path $root 'SHA256SUMS.txt'
+    $lines = Get-ChildItem -LiteralPath $root -File -Recurse -Force |
+        Where-Object { $_.FullName -ne $manifest } | Sort-Object FullName | ForEach-Object {
+            $relative = [IO.Path]::GetRelativePath($root, $_.FullName).Replace('\', '/')
+            '{0}  {1}' -f (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(), $relative
+        }
+    [IO.File]::WriteAllLines($manifest, [string[]]$lines, [Text.UTF8Encoding]::new($false))
+}
+Write-Sha256Manifest $releaseFolder
+Write-Sha256Manifest $sourceFolder
+
 $backupRoot = Join-Path $repoRoot "outputs\release-history\$publishId"
 $script:publishBlocked = $false
 function Publish-Latest([string]$staging, [string]$outputRoot, [string]$kind) {

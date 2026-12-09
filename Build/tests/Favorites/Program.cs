@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Linq.Expressions;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using PureRDP.UI;
 
@@ -8,6 +9,11 @@ internal static class Program
 {
     private static readonly Assembly App = typeof(FormSettings).Assembly;
     private const BindingFlags Members = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+    private const int WmHScroll = 0x0114;
+    private const int SbLineRight = 1;
+    private const int SbLeft = 6;
+    [DllImport("user32.dll", ExactSpelling = true)]
+    private static extern IntPtr SendMessageW(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
     private static Type Type(string name) => App.GetType("PureRDP." + name)!;
     private static object New(string name, params object?[] args) => Activator.CreateInstance(Type(name), Members, null, args, null)!;
     private static object Field(object target, string name) => target.GetType().GetField(name, Members)!.GetValue(target)!;
@@ -22,6 +28,11 @@ internal static class Program
         return device;
     }
     private static Control[] Cards(Control panel) => ((Control)Field(panel, "_itemsPanel")).Controls.Cast<Control>().ToArray();
+    private static void ClickView(Control panel, int index)
+    {
+        var mode = new[] { "Cards", "Horizontal", "List" }[index];
+        ((Button)panel.Controls.Find(mode + "ViewButton", true).Single()).PerformClick();
+    }
     private static string Host(object card) => (string)card.GetType().GetProperty("Settings")!.GetValue(card)!.GetType().GetProperty("Hostname")!.GetValue(card.GetType().GetProperty("Settings")!.GetValue(card))!;
     private static Button Star(object card) => (Button)Field(card, "_pinButton");
     private static bool Pinned(object card) => (bool)card.GetType().GetProperty("IsPinned", Members)!.GetValue(card)!;
@@ -83,11 +94,10 @@ internal static class Program
         void Fill(Control target) { var connections = (IList)Field(target, "_connections"); connections.Clear(); foreach (var device in devices) connections.Add(device); Call(target, "RenderConnections"); }
         Fill(panel);
         var original = Cards(panel);
-        var viewportMode = (ComboBox)Field(panel, "_viewModeComboBox");
         foreach (var view in new[] { 0, 1, 2 })
         foreach (var viewport in new[] { 420, 900, 1400 })
         {
-            viewportMode.SelectedIndex = view;
+            ClickView(panel, view);
             host.ClientSize = new Size(viewport, 800);
             Application.DoEvents();
             Call(panel, "UpdateCardSizes");
@@ -127,16 +137,29 @@ internal static class Program
                 Check(last.Right + last.Margin.Right == flow.ClientRectangle.Right - flow.Padding.Right,
                     "A full row of cards must reach the right inner margin.");
             }
+            if (view == 2 && viewport == 420)
+            {
+                var listHeader = (Control)Field(panel, "_listHeader");
+                var offset = listHeader.GetType().GetProperty("HorizontalOffset", Members)!;
+                var initialLeft = rows[0].Left;
+                SendMessageW(flow.Handle, WmHScroll, (IntPtr)SbLineRight, IntPtr.Zero);
+                var scrollOffset = rows[0].Left - initialLeft;
+                Check(scrollOffset < 0 && (int)offset.GetValue(listHeader)! == scrollOffset,
+                    "The list column headings must follow the rows when the viewport scrolls horizontally.");
+                SendMessageW(flow.Handle, WmHScroll, (IntPtr)SbLeft, IntPtr.Zero);
+                Check(rows[0].Left == initialLeft && (int)offset.GetValue(listHeader)! == 0,
+                    "Returning to the left edge must reset the list column headings.");
+            }
             Directory.CreateDirectory(Path.Combine("outputs", "ui-review"));
             if (viewport == 1400)
             {
                 using var screenshot = new Bitmap(host.Width, host.Height);
-                host.DrawToBitmap(screenshot, host.ClientRectangle);
+                host.DrawToBitmap(screenshot, new Rectangle(Point.Empty, host.Size));
                 screenshot.Save(Path.Combine("outputs", "ui-review", $"FullRowView-{view}.png"));
             }
         }
         host.ClientSize = new Size(1160, 800);
-        viewportMode.SelectedIndex = 0;
+        ClickView(panel, 0);
         Application.DoEvents();
         Call(panel, "OnDpiChangedAfterParent", EventArgs.Empty);
         Call(panel, "OnDpiChangedAfterParent", EventArgs.Empty);
@@ -165,9 +188,8 @@ internal static class Program
         Star(original[1]).PerformClick();
         Check(Cards(panel).Select(Host).SequenceEqual(new[] { "192.0.2.3", "192.0.2.1", "192.0.2.2" }), "Unpin returns device to normal manual order.");
         Check(!Pinned(original[1]) && GoldPixels(Star(original[1])) == 0, "Unpin clears the yellow state.");
-        var mode = (ComboBox)Field(panel, "_viewModeComboBox");
         foreach (var index in new[] { 1, 2, 0 }) {
-            mode.SelectedIndex = index;
+            ClickView(panel, index);
             Check(Cards(panel)[0] == original[2] && Pinned(original[2]), "Pin must persist across view modes.");
             foreach (var card in Cards(panel)) Check(!Star(card).Bounds.IntersectsWith(((Control)Field(card, "_avatarPanel")).Bounds), "Star must not overlap avatar.");
         }
@@ -213,10 +235,9 @@ internal static class Program
         using (var saved = JsonDocument.Parse(json)) Check(saved.RootElement.GetProperty("pinned").EnumerateArray().Any(item => item.GetString() == "192.0.2.222"), "Renaming a filtered-out device must also persist its pin.");
         reloadedSearch.Clear();
         foreach (var card in Cards(reloaded).Where(Pinned).ToArray()) Star(card).PerformClick();
-        var dragMode = (ComboBox)Field(reloaded, "_viewModeComboBox");
         foreach (var index in new[] { 0, 1, 2 })
         {
-            dragMode.SelectedIndex = index;
+            ClickView(reloaded, index);
             Application.DoEvents();
             void MoveThroughEvents(Control dragged, Control target, bool dropOnly = false)
             {

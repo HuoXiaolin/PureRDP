@@ -15,9 +15,9 @@
 
 		<!-- Local package builds increment the patch once per Beijing calendar day.
 		     Normal builds read this version; explicit release tags never auto-increment. -->
-		<Version>2.1.8</Version>
-		<FileVersion>2.1.8.0</FileVersion>
-		<LastPackageVersionDate>2026-11-18</LastPackageVersionDate>
+		<Version>2.1.9</Version>
+		<FileVersion>2.1.9.0</FileVersion>
+		<LastPackageVersionDate>2026-12-09</LastPackageVersionDate>
 		<AssemblyVersion>$(FileVersion)</AssemblyVersion>
 		<IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
 

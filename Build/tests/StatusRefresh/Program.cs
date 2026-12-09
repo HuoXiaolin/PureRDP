@@ -318,14 +318,20 @@ internal static class Program
         {
             library.Size = new Size(width, 700);
             library.PerformLayout();
-            var header = button.Parent!;
-            Check(button.Right == header.ClientSize.Width - header.Padding.Right && button.Top == 70,
-                "Refresh button must remain aligned at the upper right on resize.");
+            var toolbar = button.Parent!;
+            var open = (Button)Field(library, "_openRdpButton");
+            Check(toolbar.Name == "ConsoleToolbar" && toolbar.ClientRectangle.Contains(button.Bounds) &&
+                button.Top == open.Top && open.Right < button.Left,
+                "Refresh must remain visible beside Open RDP in the responsive command row.");
         }
         callback.SetValue(library, (Func<Task>)(() => Task.FromException(new IOException("test"))));
         Invoke(library, "RefreshButton_Click", button, EventArgs.Empty);
         WaitUntil(() => button.Enabled);
         Check(((Label)Field(library, "_statusLabel")).Text.Contains("刷新失败"), "Errors must be handled without leaving the button disabled.");
+        callback.SetValue(library, (Func<Task>)(() => Task.CompletedTask));
+        Invoke(library, "RefreshButton_Click", button, EventArgs.Empty);
+        Check(((Label)Field(library, "_statusLabel")).Text.Length == 0,
+            "A successful retry must clear the previous refresh error.");
         pending = new TaskCompletionSource();
         callback.SetValue(library, (Func<Task>)(() => pending.Task));
         Invoke(library, "RefreshButton_Click", button, EventArgs.Empty);

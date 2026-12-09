@@ -2272,7 +2272,7 @@ public partial class FormRdpClient : Form
         StopAutomaticReconnect();
         _sessionClosing = true;
         HideConnectingMessage();
-        _managementWindow?._connectionLibraryPanel?.ShowStatus("PureRDP 连接未成功，正在切换原生远程桌面。");
+        _managementWindow?._connectionLibraryPanel?.ShowInformation("PureRDP 连接未成功，正在切换原生远程桌面。");
         void Switch()
         {
             // Tear down the failed embedded session before reusing a broker
@@ -2611,7 +2611,7 @@ public partial class FormRdpClient : Form
     {
         if (IsDisposed || _allowApplicationExit) return;
         var message = $"{target} 已被另一连接接管，本连接已自动关闭并停止重连。";
-        _connectionLibraryPanel?.ShowStatus(message);
+        _connectionLibraryPanel?.ShowWarning(message);
         if (_trayIcon == null) return;
         _trayIcon.BalloonTipTitle = "PureRDP · 连接已被接管";
         _trayIcon.BalloonTipText = message;
@@ -3018,6 +3018,8 @@ public partial class FormRdpClient : Form
             EndRemoteWindowMove();
             return true;
         }
+        if (_connectionLibraryPanel?.TryHandleSearchShortcut(keyData) == true)
+            return true;
         var escapeKeyPressed = keyData == Keys.Escape;
         var connectionActive = _rdpService.IsConnected;
         if (!escapeKeyPressed || connectionActive)

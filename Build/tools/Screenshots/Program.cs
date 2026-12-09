@@ -104,14 +104,11 @@ internal static class Program
             pins.Clear(); pins.Add("192.0.2.10"); pins.Add("198.51.100.20:3390");
             ((IDictionary)Field(library, "_availabilityStates")).Clear();
             Call(library, "ApplyPreviewEnabled", true);
-            Call(library, "ShowStatus", "演示数据（全部虚构） · 状态和网络指标仅作示例 · 未发起远程连接");
-            var notice = (Label)Field(library, "_statusLabel");
-            notice.ForeColor = Color.FromArgb(61, 96, 86);
-            notice.BackColor = Color.FromArgb(228, 245, 234);
+            Call(library, "ShowInformation", "演示数据（全部虚构） · 状态和网络指标仅作示例 · 未发起远程连接");
             foreach (var mode in new[] { "Cards", "List" })
             {
                 SetField(library, "_viewMode", Enum.Parse(Type("Configuration.ConnectionLibraryViewMode"), mode));
-                Call(library, "SetComboBoxViewMode"); Call(library, "RenderConnections");
+                Call(library, "UpdateViewButtons"); Call(library, "RenderConnections");
                 for (var index = 0; index < fixtures.Length; index++)
                     Call(library, "UpdateAvailability", fixtures[index].GetType().GetProperty("Hostname")!.GetValue(fixtures[index]),
                         Enum.ToObject(Type("Services.DeviceAvailabilityState"), index < 2 ? 1 : index == 2 ? 2 : 0));

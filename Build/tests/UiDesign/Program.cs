@@ -63,6 +63,10 @@ internal static class Program
         using var global = (Form)New("UI.GlobalSettingsForm", settings);
         var pages = (IList)Field(global, "_pages");
         Check(pages.Count == 9, "Global settings must expose all nine pages including file opening.");
+        var navigation = global.Controls.Find("SettingsNavigation", true).Single();
+        var navButtons = navigation.Controls.OfType<Button>().ToArray();
+        Check(navButtons.Length == 9 && navButtons.All(button => button.TextAlign == ContentAlignment.MiddleLeft),
+            "Settings must keep nine left-aligned navigation entries.");
         foreach (Control page in pages)
         {
             global.GetType().GetMethod("SelectPage", Members)!.Invoke(global, new object[] { page });
@@ -311,29 +315,69 @@ internal static class Program
         ((IList)Field(library, "_connections")).Clear();
         library.GetType().GetMethod("RenderConnections", Members)!.Invoke(library, null);
         Render(canvas, "ConsoleEmpty");
+        var emptyAction = (Button)library.Controls.Find("EmptyDevicesAction", true).Single();
+        var addRequests = 0;
+        library.GetType().GetEvent("NewConnectionRequested")!.AddEventHandler(library, (Action)(() => addRequests++));
+        emptyAction.PerformClick();
+        Check(addRequests == 1 && emptyAction.Text == "新建设备", "Empty library must offer the existing add-device action.");
         var fileRequests = 0;
         library.GetType().GetEvent("OpenRdpFileRequested")!.AddEventHandler(library, (Action)(() => fileRequests++));
         var openFileButton = (Button)Field(library, "_openRdpButton");
         openFileButton.PerformClick();
         Check(fileRequests == 1, "Open RDP button must route a single file-open request, not start a connection directly.");
-        foreach (var headerWidth in new[] { 420, 640, 1080, 1280 })
+        var settingsRequests = 0;
+        library.GetType().GetEvent("GlobalSettingsRequested")!.AddEventHandler(library, (Action)(() => settingsRequests++));
+        ((Button)library.Controls.Find("GlobalSettingsButton", true).Single()).PerformClick();
+        Check(settingsRequests == 1, "Toolbar settings must route to the existing settings window.");
+        foreach (var headerWidth in new[] { 360, 420, 640, 1080, 1280 })
         {
             canvas.ClientSize = new Size(headerWidth, 720);
             Application.DoEvents();
             var toolbar = openFileButton.Parent!;
-            Check(openFileButton.Visible && openFileButton.Left >= 0 && openFileButton.Right <= toolbar.ClientSize.Width &&
-                openFileButton.Bottom <= toolbar.ClientSize.Height,
-                "Open RDP entry must remain inside the toolbar at width " + headerWidth);
-            foreach (Control sibling in toolbar.Controls)
-                if (sibling.Visible && sibling != openFileButton)
-                    Check(!sibling.Bounds.IntersectsWith(openFileButton.Bounds),
-                        "Open RDP entry must not overlap other header controls at width " + headerWidth);
+            var entries = toolbar.Controls.Cast<Control>().ToArray();
+            Check(entries.Length == 6 && entries.All(control => control.Visible && toolbar.ClientRectangle.Contains(control.Bounds)),
+                "All toolbar controls must remain visible within the window at width " + headerWidth);
+            for (var index = 0; index < entries.Length; index++)
+                foreach (var sibling in entries.Skip(index + 1))
+                    Check(!sibling.Bounds.IntersectsWith(entries[index].Bounds),
+                        "Toolbar controls must not overlap at width " + headerWidth);
             Render(canvas, "OpenRdpToolbar-" + headerWidth);
         }
         canvas.ClientSize = new Size(1080, 720);
         var connection = New("Configuration.ConnectionSettings");
         connection.GetType().GetProperty("DisplayName")!.SetValue(connection, "工程工作站");
         connection.GetType().GetProperty("Hostname")!.SetValue(connection, "192.0.2.18:3389");
+        ((IList)Field(library, "_connections")).Add(connection);
+        library.GetType().GetMethod("RenderConnections", Members)!.Invoke(library, null);
+        var search = (TextBox)Field(library, "_searchBox");
+        var clearSearch = (Button)library.Controls.Find("ClearDeviceSearchButton", true).Single();
+        var searchShortcut = library.GetType().GetMethod("TryHandleSearchShortcut", Members)!;
+        bool SearchKey(Keys keys) => (bool)searchShortcut.Invoke(library, [keys])!;
+        search.Text = "192.0.2.18";
+        Check(((Control)Field(library, "_itemsPanel")).Controls.Count == 1 && clearSearch.Visible,
+            "The search field must filter by address and expose its clear action.");
+        Check(SearchKey(Keys.Control | Keys.F) && search.Focused && search.SelectionLength == search.TextLength,
+            "Ctrl+F must focus and select the existing search query.");
+        Render(canvas, "ConsoleSearch");
+        search.Text = "没有这台设备";
+        Check(emptyAction.Visible && emptyAction.Text == "清空搜索", "A search with no matches must offer to clear the filter.");
+        Render(canvas, "ConsoleNoMatches");
+        emptyAction.PerformClick();
+        Check(search.TextLength == 0 && !emptyAction.Visible && !clearSearch.Visible && addRequests == 1,
+            "The empty-results action must restore devices without opening new-device settings.");
+        search.Text = "工程";
+        clearSearch.PerformClick();
+        Check(search.TextLength == 0 && search.Focused, "Clearing at the field must return focus to search.");
+        search.Text = "工程";
+        Check(SearchKey(Keys.Escape) && search.TextLength == 0 && !SearchKey(Keys.Escape),
+            "Escape must clear an active search and leave other Escape handling available.");
+        library.GetType().GetMethod("ShowStatus", Members)!.Invoke(library, ["状态刷新失败，请稍后重试。"]);
+        var noticeRow = (Control)Field(library, "_statusRow");
+        Check(noticeRow.Visible && noticeRow.Top == openFileButton.Parent!.Bottom,
+            "Connection notices must appear below the toolbar without covering devices.");
+        Render(canvas, "ConsoleNotice");
+        ((Button)library.Controls.Find("DismissConsoleNotice", true).Single()).PerformClick();
+        Check(!noticeRow.Visible && search.Focused, "Dismissing a notice must restore the device viewport.");
         using var card = (Control)New("UI.ConnectionCardControl", connection);
         canvas.Controls.Clear(); canvas.Controls.Add(card); card.Location = new Point(24, 24);
         Render(canvas, "DeviceCard");

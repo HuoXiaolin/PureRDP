@@ -30,9 +30,9 @@ internal static class UiDesignTokens
     public static readonly Color Danger = Color.FromArgb(177, 53, 48);
     public static readonly Color DangerSoft = Color.FromArgb(242, 223, 220);
     public static readonly Color Warning = Color.FromArgb(130, 83, 16);
+    public static readonly Color WarningSoft = Color.FromArgb(251, 242, 220);
 
     public const int PagePadding = 16;
-    public const int HeaderHeight = 170;
     public const int ControlHeight = 36;
     public const int CardGap = 6;
     public const double CardViewScale = 0.8;

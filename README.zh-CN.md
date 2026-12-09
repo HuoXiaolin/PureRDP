@@ -114,7 +114,7 @@ PureRDP 将常用远程桌面集中在一个中文工作台中，提供设备库
 
 ## 从源码生成 EXE
 
-GitHub Actions 使用 .NET 10，构建与发布均开启分析器。WinForms 设计器属性序列化检查（WFO1000）和编译器问题会阻断构建；第三方 IDISP 资源所有权提示仍输出为警告，需人工审查。CI 使用 runner 临时目录缓存 NuGet 包，运行 `Build/scripts/purerdp.test.ps1` 执行 9 组离线回归，报告位于 `outputs/ci-tests/TestResults/`。发布工作流从 Release 标签的源码构建，只上传不带运行时的 EXE 和说明文件。
+GitHub Actions 使用 .NET 10，构建与发布均开启分析器。WinForms 设计器属性序列化检查（WFO1000）和编译器问题会阻断构建。第三方 IDISP 资源所有权提示仍输出为警告，需人工审查。CI 使用 runner 临时目录缓存 NuGet 包，运行 `Build/scripts/purerdp.test.ps1` 执行 10 组离线回归，报告位于 `outputs/ci-tests/TestResults/`。发布工作流从 Release 标签的源码构建，只上传不带运行时的 EXE 和说明文件。
 
 需要 Windows、.NET 10 SDK 和 PowerShell。首次构建先恢复依赖，再编译应用项目：
 
@@ -129,7 +129,7 @@ dotnet build PureRDP/PureRDP.csproj -c Release
 
 - 运行版：`D:\Agant\Github_Releases\PureRDP\`。
 - 源码：`D:\Agant\Github_Source\PureRDP\`，内附 `outputs/<当前版本>-independent-preview/PureRDP.exe`。
-- `-ReleaseDirectory` 和 `-SourceDirectory` 可修改输出父目录，其下统一使用 `PureRDP` 名称。替换前校验文件哈希，历史输出移到项目内可恢复备份；被运行中的程序占用时不会强行关闭进程。
+- `-ReleaseDirectory` 和 `-SourceDirectory` 可修改输出父目录，其下统一使用 `PureRDP` 名称。运行版和精简源码均附带 `SHA256SUMS.txt`。原发行目录和被替换的源码保存在项目内的备份目录。若运行中的程序占用发行目录，发布脚本会保留旧版并提示重试。
 
 也可仅生成不带运行时的可执行文件：
 
@@ -143,7 +143,7 @@ dotnet publish PureRDP/PureRDP.csproj -c Release -r win-x64 --self-contained fal
 
 ### 每日版本规则
 
-当前版本为 `2.0.5`，Windows 文件版本为 `2.0.5.0`，统一读取 `Build/targets/version.props`。默认本地正式打包按北京时间（UTC+8）的自然日判断，同日沿用同号；第三段满 9 后向第二段进位，例如 `2.0.9 → 2.1.0`，主版本不变。隔几天未打包，下一次也只进一次，不补涨，不安排每日定时编译。日常构建和测试不分配版本；明确指定的版本及 Release 标签按指定值执行，不应在日常交付命令中长期固定旧版本。
+产品版本与 Windows 文件版本统一读取 `Build/targets/version.props`。默认本地正式打包按北京时间（UTC+8）的自然日判断，同日沿用同号。第三段满 9 后向第二段进位，例如 `2.0.9 → 2.1.0`，主版本不变。间隔多天打包也只递增一次。日常构建和测试沿用当前版本，明确指定的版本及 Release 标签按指定值执行。
 
 `Build/targets/version.props` 同时记录当前版本、Windows 文件版本和 `LastPackageVersionDate`，它是需随源码保留的版本状态，不是可清理缓存。正式打包开始时原子分配版本，并用跨进程锁避免同一天重复递增；Windows 文件版本与程序集保持对应的四段格式。普通 `dotnet build`、构建/测试脚本只读取当前版本，不递增。
 

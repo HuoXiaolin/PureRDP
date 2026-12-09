@@ -251,10 +251,8 @@ public partial class FormSettings : Form
             }
         }
 
-        StyleButton(btnSave, UiDesignTokens.Accent, Color.White, UiDesignTokens.AccentHover);
-        StyleButton(btnConnect, UiDesignTokens.Accent, Color.White, UiDesignTokens.AccentHover);
-        StyleButton(btnSaveAs, UiDesignTokens.Surface, UiDesignTokens.TextSecondary, UiDesignTokens.SurfaceSubtle);
-        StyleButton(btnCancel, UiDesignTokens.Surface, UiDesignTokens.TextSecondary, UiDesignTokens.SurfaceSubtle);
+        btnConnect.Kind = ModernButtonKind.Primary;
+        btnSave.Kind = _commonSettings ? ModernButtonKind.Primary : ModernButtonKind.Secondary;
 
         btnSaveAs.Width = 96;
         btnSave.Width = 84;
@@ -267,23 +265,6 @@ public partial class FormSettings : Form
         panelBadgeColor.Cursor = Cursors.Hand;
         panelBadgeColor.AccessibleName = "选择设备标记颜色";
         panelBadgeColor.AccessibleRole = AccessibleRole.PushButton;
-    }
-
-    private static void StyleButton(Button button, Color background, Color foreground, Color hoverBackground)
-    {
-        button.FlatStyle = FlatStyle.Flat;
-        button.BackColor = background;
-        button.ForeColor = foreground;
-        button.UseVisualStyleBackColor = false;
-        button.FlatAppearance.BorderSize = background == UiDesignTokens.Accent ? 0 : 1;
-        button.FlatAppearance.BorderColor = UiDesignTokens.BorderStrong;
-        button.FlatAppearance.MouseOverBackColor = hoverBackground;
-        button.FlatAppearance.MouseDownBackColor = ControlPaint.Dark(hoverBackground, 0.08F);
-        button.Font = new Font(UiDesignTokens.FontFamily, 9F, FontStyle.Bold);
-        button.Padding = new Padding(8, 0, 8, 0);
-        button.Cursor = Cursors.Hand;
-        button.TabStop = true;
-        button.AccessibleRole = AccessibleRole.PushButton;
     }
 
     private void BuildSettingsLayout()

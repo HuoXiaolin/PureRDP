@@ -14,19 +14,24 @@ namespace PureRDP.UI;
 /// </summary>
 internal sealed class ConnectionLibraryPanel : UserControl
 {
-    private const string SearchPlaceholder = "搜索设备、地址或用户名";
+    private const string SearchPlaceholder = "设备、地址或用户名";
+    private const string RefreshFailureMessage = "状态刷新失败，请稍后重试。";
     private readonly Label _countLabel;
     private readonly Label _statusLabel;
+    private readonly Panel _statusRow;
+    private readonly RoundedSurfacePanel _statusBar;
+    private readonly ToolTip _toolTips = new();
     private readonly Dictionary<string, DeviceAvailabilityState> _availabilityStates = new(StringComparer.OrdinalIgnoreCase);
     private readonly TextBox _searchBox;
-    private readonly RoundedSurfacePanel _searchShell;
-    private readonly ComboBox _viewModeComboBox;
-    private readonly List<ModernButton> _viewButtons = [];
+    private readonly ConnectionSearchField _searchShell;
+    private readonly Dictionary<ConnectionLibraryViewMode, ModernButton> _viewButtons = [];
     private readonly FlowLayoutPanel _itemsPanel;
     private readonly ConnectionListHeader _listHeader;
     private readonly Panel _emptyPanel;
+    private readonly RoundedSurfacePanel _emptyCard;
     private readonly Label _emptyTitleLabel;
     private readonly Label _emptyHintLabel;
+    private readonly ModernButton _emptyActionButton;
     private readonly List<ConnectionSettings> _connections = [];
     private readonly HashSet<string> _openPreviewKeys = new(StringComparer.OrdinalIgnoreCase);
     private readonly Timer _qualityRefreshTimer = new() { Interval = 1000 };
@@ -34,7 +39,6 @@ internal sealed class ConnectionLibraryPanel : UserControl
     private readonly ModernButton _openRdpButton;
     private ConnectionLibraryViewMode _viewMode = ConnectionLibraryViewMode.Cards;
     private ConnectionCardControl? _draggedCard;
-    private bool _suppressViewModeEvent;
     private bool _dpiRefreshQueued;
     private readonly List<string> _pinnedHosts = [];
     private readonly Func<ConnectionLibraryLayoutSettings> _readLayout;
@@ -53,237 +57,129 @@ internal sealed class ConnectionLibraryPanel : UserControl
         BackColor = UiDesignTokens.PageBackground;
         Dock = DockStyle.Fill;
         Padding = Padding.Empty;
-
-        var header = new SkyHeroPanel
-        {
-            Dock = DockStyle.Top,
-            Height = UiDesignTokens.HeaderHeight,
-            BackColor = UiDesignTokens.HeroSky,
-            Padding = new Padding(24, 0, 24, 0),
-        };
-
-        var titlePanel = new Panel
-        {
-            Dock = DockStyle.None,
-            BackColor = Color.Transparent,
-        };
-        var titleLabel = new HeaderTextLabel
-        {
-            AutoSize = true,
-            Font = new Font(UiDesignTokens.FontFamily, 18F, FontStyle.Bold),
-            ForeColor = UiDesignTokens.TextPrimary,
-            Text = "远程桌面中枢",
-            Location = new Point(0, 38),
-        };
-        var brandLabel = new HeaderTextLabel
-        {
-            AutoSize = true,
-            Font = new Font("Segoe UI", 8.5F, FontStyle.Bold),
-            ForeColor = UiDesignTokens.Accent,
-            Text = "PureRDP",
-            Location = new Point(0, 14),
-        };
-        var subtitleLabel = new HeaderTextLabel
-        {
-            AutoSize = true,
-            Font = new Font("Microsoft YaHei UI", 10.5F),
-            ForeColor = UiDesignTokens.TextSecondary,
-            Text = "设备、连接与实时状态",
-            Location = new Point(0, 82),
-        };
+        Font = new Font(UiDesignTokens.FontFamily, 9F);
+        SuspendLayout();
         _countLabel = new HeaderTextLabel
         {
             Name = "ConnectionCountLabel",
-            AutoSize = true,
-            Font = new Font("Microsoft YaHei UI", 9F, FontStyle.Bold),
-            ForeColor = UiDesignTokens.Accent,
+            AutoEllipsis = true,
+            ForeColor = UiDesignTokens.TextSecondary,
             BackColor = Color.Transparent,
-            Padding = Padding.Empty,
             Text = "0 台设备",
-            Location = new Point(0, 112),
         };
-        titlePanel.Controls.Add(_countLabel);
-        titlePanel.Controls.Add(subtitleLabel);
-        titlePanel.Controls.Add(titleLabel);
-        titlePanel.Controls.Add(brandLabel);
+        var header = CreateHeader();
 
         _searchBox = new TextBox
         {
+            Name = "DeviceSearchBox",
             AccessibleName = "搜索设备",
+            AccessibleDescription = "按设备名、地址、用户名或域筛选，Ctrl+F 聚焦搜索，Esc 清空搜索。",
             BorderStyle = BorderStyle.None,
-            Font = new Font("Microsoft YaHei UI", 10F),
-            ForeColor = UiDesignTokens.TextMuted,
-            BackColor = UiDesignTokens.Surface,
+            Font = new Font(UiDesignTokens.FontFamily, 9.5F),
+            ForeColor = SystemInformation.HighContrast ? SystemColors.WindowText : UiDesignTokens.TextPrimary,
+            BackColor = SystemInformation.HighContrast ? SystemColors.Window : UiDesignTokens.Surface,
             PlaceholderText = SearchPlaceholder,
             TabIndex = 0,
             AutoSize = false,
-            Height = 32,
-            Width = 250,
         };
-        _searchShell = new RoundedSurfacePanel
+        _searchShell = new ConnectionSearchField(_searchBox) { TabIndex = 0 };
+        _toolTips.SetToolTip(_searchShell, "搜索设备 (Ctrl+F)");
+        var viewSwitcher = new RoundedSurfacePanel
         {
-            Padding = new Padding(14, 3, 14, 3),
-            Size = new Size(294, 40),
-        };
-        _searchShell.Controls.Add(_searchBox);
-        _searchShell.Click += (_, _) => _searchBox.Focus();
-        _viewModeComboBox = new ModernComboBox
-        {
-            Anchor = AnchorStyles.Top | AnchorStyles.Right,
-            AccessibleName = "选择设备列表视图",
-            DropDownStyle = ComboBoxStyle.DropDownList,
-            TabIndex = 1,
-            Font = new Font("Microsoft YaHei UI", 9.5F),
-            Height = UiDesignTokens.ControlHeight,
-            Width = 112,
+            Name = "ConnectionViewSwitcher",
+            AccessibleName = "设备视图",
+            AccessibleRole = AccessibleRole.Grouping,
             BackColor = UiDesignTokens.Surface,
+            TabIndex = 1,
         };
-        _viewModeComboBox.Items.Add(new ViewModeItem(ConnectionLibraryViewMode.Cards, "卡片视图"));
-        _viewModeComboBox.Items.Add(new ViewModeItem(ConnectionLibraryViewMode.Horizontal, "横排视图"));
-        _viewModeComboBox.Items.Add(new ViewModeItem(ConnectionLibraryViewMode.List, "列表视图"));
-        _viewModeComboBox.SelectedIndexChanged += ViewModeComboBox_SelectedIndexChanged;
-        _viewModeComboBox.Visible = false;
-        var viewSwitcher = new FlowLayoutPanel
+        foreach (var (mode, caption) in new[]
         {
-            Size = new Size(282, 40), WrapContents = false,
-            BackColor = UiDesignTokens.SurfaceSoft, Padding = new Padding(4, 4, 4, 4),
-        };
-        foreach (var caption in new[] { "卡片", "横排", "列表" })
+            (ConnectionLibraryViewMode.Cards, "卡片"),
+            (ConnectionLibraryViewMode.Horizontal, "横排"),
+            (ConnectionLibraryViewMode.List, "列表"),
+        })
         {
-            var index = _viewButtons.Count;
-            var button = new ModernButton { Text = caption, Width = 90, Height = 32,
-                Margin = Padding.Empty, FlatStyle = FlatStyle.Flat, Cursor = Cursors.Hand,
-                Font = new Font("Microsoft YaHei UI", 9F), Kind = ModernButtonKind.Secondary, Bordered = false };
-            button.Click += (_, _) => _viewModeComboBox.SelectedIndex = index;
-            _viewButtons.Add(button);
+            var button = new ModernButton
+            {
+                Name = $"{mode}ViewButton",
+                Text = caption,
+                AccessibleName = $"{caption}视图",
+                Bordered = false,
+                SelectionMark = ModernSelectionMark.Underline,
+                TabIndex = _viewButtons.Count,
+            };
+            button.Click += (_, _) => ChangeViewMode(mode);
+            _viewButtons.Add(mode, button);
             viewSwitcher.Controls.Add(button);
         }
-
-        var addButton = new ModernButton
-        {
-            Anchor = AnchorStyles.Top | AnchorStyles.Right,
-            AccessibleName = "新建设备",
-            Font = new Font("Microsoft YaHei UI", 9.5F, FontStyle.Bold),
-            Text = "+ 新建设备",
-            Height = UiDesignTokens.ControlHeight,
-            Width = 120,
-            Kind = ModernButtonKind.Primary,
-            TabStop = true,
-            TabIndex = 2,
-        };
-        addButton.Click += (_, _) => NewConnectionRequested?.Invoke();
         _openRdpButton = new ModernButton
         {
-            Text = "打开 .rdp", Name = "OpenRdpFileButton", AccessibleName = "打开 RDP 连接文件",
-            Width = 112, Height = 40, Font = new Font("Microsoft YaHei UI", 9F),
-            Kind = ModernButtonKind.Secondary, TabIndex = 3,
+            Name = "OpenRdpFileButton",
+            Text = "打开 .rdp",
+            AccessibleName = "打开 RDP 连接文件",
+            Glyph = ModernGlyph.File,
+            TabIndex = 2,
         };
         _openRdpButton.Click += (_, _) => OpenRdpFileRequested?.Invoke();
-        var globalButton = new LinkLabel
-        {
-            Text = "全局设置", AccessibleName = "全局设置",
-            Font = new Font("Microsoft YaHei UI", 9F), Width = 104, Height = 36,
-            BackColor = Color.Transparent, LinkColor = UiDesignTokens.TextSecondary,
-            ActiveLinkColor = UiDesignTokens.Accent, LinkBehavior = LinkBehavior.HoverUnderline,
-            TextAlign = ContentAlignment.MiddleCenter,
-        };
-        globalButton.Click += (_, _) => GlobalSettingsRequested?.Invoke();
-
         _refreshButton = new ModernButton
         {
             Name = "RefreshStatusButton",
             Text = "刷新状态",
             AccessibleName = "刷新网络和设备状态",
             AccessibleDescription = "立即检查设备地址和端口，重新采样已连接和预览会话的网络状态",
-            Font = new Font("Microsoft YaHei UI", 9F, FontStyle.Bold),
-            Kind = ModernButtonKind.Secondary,
+            Glyph = ModernGlyph.Refresh,
             TabIndex = 3,
         };
         _refreshButton.Click += RefreshButton_Click;
-
-        var logoPicture = new PictureBox
+        var globalButton = new ModernButton
         {
-            Size = new Size(98, 98),
-            SizeMode = PictureBoxSizeMode.Zoom,
-            BackColor = Color.Transparent,
-            Image = Properties.Resources.AppIcon.ToBitmap(),
-            TabStop = false,
+            Name = "GlobalSettingsButton",
+            Text = "全局设置",
+            Glyph = ModernGlyph.Settings,
+            TabIndex = 4,
         };
-
-        void LayoutHeaderActions()
+        globalButton.Click += (_, _) => GlobalSettingsRequested?.Invoke();
+        var addButton = new ModernButton
         {
-            var right = header.ClientSize.Width - header.Padding.Right;
-            var left = header.Padding.Left;
-            // Stack using actual font heights so the headings stay clear at
-            // different display scales, sharing the search field's left edge.
-            brandLabel.Location = new Point(0, 14);
-            titleLabel.Location = new Point(0, brandLabel.Bottom + 4);
-            subtitleLabel.Location = new Point(0, titleLabel.Bottom + 2);
-            _countLabel.Location = new Point(0, subtitleLabel.Bottom + 6);
-            titlePanel.SetBounds(left, 0, Math.Max(240, right - 264), _countLabel.Bottom + 8);
-            logoPicture.SetBounds(Math.Max(24, right - 182), 24, 48, 48);
-            logoPicture.Visible = header.Width >= 820;
-            globalButton.SetBounds(Math.Max(24, right - 104), 24, 104, 36);
-            _refreshButton.SetBounds(Math.Max(24, right - 104), 70, 104, 36);
-            var actionsY = Math.Max(130, _countLabel.Bottom + 12);
-            var compact = header.ClientSize.Width < 1100;
-            var narrow = header.ClientSize.Width < 620;
-            var switchY = compact ? actionsY + 50 : actionsY;
-            var openY = narrow ? switchY + 50 : switchY;
-            header.Height = openY + 58;
-            addButton.SetBounds(right - addButton.Width, switchY, addButton.Width, 40);
-            viewSwitcher.Width = Math.Min(282, Math.Max(150, addButton.Left - left - 10));
-            for (var index = 0; index < _viewButtons.Count; index++)
-                _viewButtons[index].Width = (viewSwitcher.Width - 8) / 3;
-            viewSwitcher.Location = new Point(Math.Max(left,
-                addButton.Left - 10 - viewSwitcher.Width), switchY);
-            _openRdpButton.SetBounds(narrow ? left : viewSwitcher.Left - 122, openY, 112, 40);
-            var searchWidth = compact ? Math.Max(120, right - left) : Math.Min(370, Math.Max(120, _openRdpButton.Left - left - 12));
-            _searchShell.SetBounds(left, actionsY, searchWidth, 40);
-            _searchBox.SetBounds(14, Math.Max(4, (40 - _searchBox.PreferredHeight) / 2),
-                Math.Max(80, searchWidth - 28), _searchBox.PreferredHeight);
-            _countLabel.Visible = header.Width > 520;
-        }
-
-        header.Resize += (_, _) => LayoutHeaderActions();
-        header.Controls.Add(titlePanel);
-        header.Controls.Add(_searchShell);
-        header.Controls.Add(_viewModeComboBox);
-        header.Controls.Add(addButton);
-        header.Controls.Add(_openRdpButton);
-        header.Controls.Add(viewSwitcher);
-        header.Controls.Add(logoPicture);
-        header.Controls.Add(globalButton);
-        header.Controls.Add(_refreshButton);
-        viewSwitcher.BringToFront();
+            Name = "AddDeviceButton",
+            Text = "新建设备",
+            Glyph = ModernGlyph.Add,
+            Kind = ModernButtonKind.Primary,
+            TabIndex = 5,
+        };
+        addButton.Click += (_, _) => NewConnectionRequested?.Invoke();
+        var toolbar = CreateToolbar(viewSwitcher, [_openRdpButton, _refreshButton, globalButton, addButton]);
         _searchBox.TextChanged += (_, _) => RenderConnections();
-        _searchBox.KeyDown += (_, e) =>
-        {
-            if (e.KeyCode == Keys.Escape && _searchBox.TextLength > 0)
-            {
-                _searchBox.Clear();
-                e.SuppressKeyPress = true;
-            }
-        };
-        _searchShell.BringToFront();
-        _viewModeComboBox.BringToFront();
-        addButton.BringToFront();
-        Controls.Add(header);
-        header.PerformLayout();
-        LayoutHeaderActions();
 
+        _statusRow = new BufferedPanel { Dock = DockStyle.Top, Visible = false, TabIndex = 1 };
+        _statusBar = new RoundedSurfacePanel { Name = "ConsoleNotice" };
         _statusLabel = new Label
         {
-            Dock = DockStyle.Bottom,
-            Height = 28,
             AutoEllipsis = true,
-            BackColor = UiDesignTokens.DangerSoft,
-            ForeColor = UiDesignTokens.Danger,
-            Font = new Font("Segoe UI", 8.5F),
-            Padding = new Padding(24, 5, 20, 0),
-            Visible = false,
+            AccessibleRole = AccessibleRole.Alert,
+            BackColor = Color.Transparent,
+            TextAlign = ContentAlignment.MiddleLeft,
         };
-        Controls.Add(_statusLabel);
+        var closeNotice = new ModernButton { Name = "DismissConsoleNotice", AccessibleName = "关闭通知",
+            Glyph = ModernGlyph.Clear, Bordered = false };
+        closeNotice.Click += (_, _) =>
+        {
+            _searchBox.Focus();
+            ShowStatus(null);
+        };
+        _statusBar.Controls.AddRange([_statusLabel, closeNotice]);
+        _statusRow.Controls.Add(_statusBar);
+        void LayoutNotice()
+        {
+            var inset = HorizontalInset(_statusRow.Width);
+            _statusRow.Height = Px(52);
+            _statusBar.SetBounds(inset, Px(6), Math.Max(1, _statusRow.Width - inset * 2), Px(42));
+            _statusLabel.SetBounds(Px(12), 0, Math.Max(1, _statusBar.Width - Px(50)), _statusBar.Height);
+            closeNotice.SetBounds(_statusBar.Width - Px(33), Px(7), Px(28), Px(28));
+        }
+        _statusRow.SizeChanged += (_, _) => LayoutNotice();
+        _statusRow.DpiChangedAfterParent += (_, _) => LayoutNotice();
+        LayoutNotice();
 
         _itemsPanel = new BufferedFlowLayoutPanel
         {
@@ -300,6 +196,11 @@ internal sealed class ConnectionLibraryPanel : UserControl
         _itemsPanel.DragOver += ItemsPanel_DragOver;
         _itemsPanel.DragDrop += ItemsPanel_DragDrop;
         _itemsPanel.ClientSizeChanged += (_, _) => UpdateCardSizes();
+        _itemsPanel.Scroll += (_, e) =>
+        {
+            if (e.ScrollOrientation == ScrollOrientation.HorizontalScroll && _listHeader != null)
+                _listHeader.HorizontalOffset = -e.NewValue;
+        };
         _qualityRefreshTimer.Tick += (_, _) => RefreshConnectionQuality();
 
         _emptyPanel = new Panel
@@ -308,52 +209,165 @@ internal sealed class ConnectionLibraryPanel : UserControl
             BackColor = UiDesignTokens.PageBackground,
             Visible = false,
         };
+        _emptyCard = new RoundedSurfacePanel();
         _emptyTitleLabel = new Label
         {
             AutoSize = false,
-            Font = new Font("Segoe UI", 16F, FontStyle.Bold),
-            ForeColor = Color.FromArgb(31, 41, 55),
+            Font = new Font(UiDesignTokens.FontFamily, 13F, FontStyle.Bold),
+            ForeColor = UiDesignTokens.TextPrimary,
             TextAlign = ContentAlignment.MiddleCenter,
-            Text = "还没有保存的远程设备",
         };
         _emptyHintLabel = new Label
         {
             AutoSize = false,
-            Font = new Font("Segoe UI", 10F),
             ForeColor = UiDesignTokens.TextMuted,
             TextAlign = ContentAlignment.TopCenter,
-            Text = "点击右上角“新建设备”，或者连接一次设备后，它会自动出现在这里。",
         };
-        _emptyPanel.Controls.Add(_emptyHintLabel);
-        _emptyPanel.Controls.Add(_emptyTitleLabel);
+        _emptyActionButton = new ModernButton { Name = "EmptyDevicesAction" };
+        _emptyActionButton.Click += (_, _) =>
+        {
+            if (_searchBox.TextLength > 0) _searchShell.Clear();
+            else NewConnectionRequested?.Invoke();
+        };
+        _emptyCard.Controls.AddRange([_emptyTitleLabel, _emptyHintLabel, _emptyActionButton]);
+        _emptyPanel.Controls.Add(_emptyCard);
+        _emptyPanel.SizeChanged += (_, _) => CenterEmptyPanel();
 
         var contentPanel = new Panel
         {
             Dock = DockStyle.Fill,
             BackColor = UiDesignTokens.PageBackground,
+            TabIndex = 2,
         };
         contentPanel.Controls.Add(_itemsPanel);
         _listHeader = new ConnectionListHeader { Visible = false, Font = new Font(UiDesignTokens.FontFamily, 9F) };
         contentPanel.Controls.Add(_listHeader);
         _itemsPanel.BringToFront();
         contentPanel.Controls.Add(_emptyPanel);
-        Controls.Add(contentPanel);
-
-        // WinForms lays out docked controls from the back of the z-order.
-        // Put the fill panel last in that layout pass so it starts below the
-        // header instead of covering it and leaving only the card footer visible.
-        Controls.SetChildIndex(contentPanel, 0);
-        Controls.SetChildIndex(_statusLabel, 1);
-        Controls.SetChildIndex(header, 2);
+        // Docking runs in reverse z-order. Reserve the header, commands and
+        // optional notice before filling the rest with devices.
+        Controls.AddRange([contentPanel, _statusRow, toolbar, header]);
         _emptyPanel.BringToFront();
-
-        Resize += (_, _) => CenterEmptyPanel();
+        ResumeLayout(true);
         Load += (_, _) =>
         {
             Reload();
             UpdateQualityRefreshTimer();
         };
         VisibleChanged += (_, _) => UpdateQualityRefreshTimer();
+    }
+
+    private int Px(int value) => (int)Math.Round(value * DeviceDpi / 96.0);
+
+    private int HorizontalInset(int width) => Px(width < Px(640) ? UiDesignTokens.PagePadding :
+        UiDesignTokens.PagePadding + UiDesignTokens.CardGap);
+
+    private Control CreateHeader()
+    {
+        var header = new SkyHeroPanel { Dock = DockStyle.Top, BackColor = UiDesignTokens.HeroSky, TabStop = false };
+        var brand = new HeaderTextLabel
+        {
+            AutoSize = true,
+            Text = "PureRDP",
+            Font = new Font("Segoe UI", 8.5F, FontStyle.Bold),
+            ForeColor = UiDesignTokens.Accent,
+            BackColor = Color.Transparent,
+        };
+        var title = new HeaderTextLabel
+        {
+            AutoSize = true,
+            Text = "远程桌面中枢",
+            Font = new Font(UiDesignTokens.FontFamily, 18F, FontStyle.Bold),
+            ForeColor = UiDesignTokens.TextPrimary,
+            BackColor = Color.Transparent,
+        };
+        var logo = new PictureBox
+        {
+            Image = Properties.Resources.AppIcon.ToBitmap(),
+            SizeMode = PictureBoxSizeMode.Zoom,
+            BackColor = Color.Transparent,
+            TabStop = false,
+        };
+        logo.Disposed += (_, _) => logo.Image?.Dispose();
+        header.Controls.AddRange([brand, title, _countLabel, logo]);
+        void LayoutHeader()
+        {
+            var inset = HorizontalInset(header.Width);
+            brand.Location = new Point(inset, Px(13));
+            title.Location = new Point(inset, brand.Bottom + Px(2));
+            var logoLeft = header.Width - inset - Px(header.Width >= Px(820) ? 182 : 62);
+            logo.Visible = logoLeft > title.Right + Px(12);
+            logo.SetBounds(logoLeft, Px(22), Px(48), Px(48));
+            var countRight = logoLeft > title.Right + Px(12) ? logoLeft : header.Width - inset;
+            _countLabel.SetBounds(inset, title.Bottom + Px(5), Math.Max(1, countRight - inset), _countLabel.PreferredHeight);
+            header.Height = Math.Max(Px(104), _countLabel.Bottom + Px(12));
+        }
+        header.SizeChanged += (_, _) => LayoutHeader();
+        header.DpiChangedAfterParent += (_, _) => LayoutHeader();
+        LayoutHeader();
+        return header;
+    }
+
+    private Control CreateToolbar(Panel viewSwitcher, ModernButton[] commands)
+    {
+        var toolbar = new BufferedPanel
+        {
+            Name = "ConsoleToolbar",
+            AccessibleName = "设备操作",
+            AccessibleRole = AccessibleRole.ToolBar,
+            BackColor = UiDesignTokens.SurfaceSubtle,
+            Dock = DockStyle.Top,
+            TabIndex = 0,
+        };
+        toolbar.Controls.AddRange([_searchShell, viewSwitcher, .. commands]);
+        void LayoutToolbar()
+        {
+            var left = HorizontalInset(toolbar.Width);
+            var right = toolbar.ClientSize.Width - left;
+            var available = Math.Max(1, right - left);
+            var gutter = Px(12);
+            var gap = Px(6);
+            var top = Px(10);
+            var height = Px(UiDesignTokens.ControlHeight);
+            var switcherWidth = Math.Min(Px(180), available);
+            var minSearchWidth = Px(190);
+            var preferredSearchWidth = Px(328);
+            int[] preferredCommandWidths = [Px(104), Px(100), Px(100), Px(112)];
+            var commandWidth = preferredCommandWidths.Sum() + gap * (commands.Length - 1);
+            var singleRow = available >= minSearchWidth + switcherWidth + commandWidth + gutter * 2;
+            var stackViews = available < minSearchWidth + switcherWidth + gutter;
+            var searchBudget = available - (stackViews ? 0 : switcherWidth + gutter) - (singleRow ? commandWidth + gutter : 0);
+            var searchWidth = Math.Min(preferredSearchWidth, searchBudget);
+            _searchShell.SetBounds(left, top, searchWidth, height);
+            var viewX = singleRow ? _searchShell.Right + gutter : stackViews ? left : right - switcherWidth;
+            var viewY = stackViews ? top + height + gap : top;
+            viewSwitcher.SetBounds(viewX, viewY, switcherWidth, height);
+            var viewInset = Px(3);
+            for (var index = 0; index < viewSwitcher.Controls.Count; index++)
+            {
+                var start = viewInset + (switcherWidth - viewInset * 2) * index / viewSwitcher.Controls.Count;
+                var end = viewInset + (switcherWidth - viewInset * 2) * (index + 1) / viewSwitcher.Controls.Count;
+                viewSwitcher.Controls[index].SetBounds(start, viewInset, end - start, height - viewInset * 2);
+            }
+            var columns = available >= Px(90) * commands.Length + gap * (commands.Length - 1) ? commands.Length : 2;
+            var commandY = singleRow ? top : viewSwitcher.Bottom + gap;
+            var usePreferredWidths = available >= commandWidth;
+            var fittedWidth = Math.Max(1, (available - gap * (columns - 1)) / columns);
+            var commandX = right - (usePreferredWidths ? commandWidth : fittedWidth * columns + gap * (columns - 1));
+            var x = commandX;
+            for (var index = 0; index < commands.Length; index++)
+            {
+                if (index % columns == 0) x = commandX;
+                var width = usePreferredWidths ? preferredCommandWidths[index] : fittedWidth;
+                commands[index].SetBounds(x, commandY + index / columns * (height + gap), width, height);
+                x += width + gap;
+            }
+            toolbar.Height = commands[^1].Bottom + top;
+        }
+        toolbar.SizeChanged += (_, _) => LayoutToolbar();
+        toolbar.DpiChangedAfterParent += (_, _) => LayoutToolbar();
+        LayoutToolbar();
+        return toolbar;
     }
 
     public event Action<ConnectionSettings>? ConnectRequested;
@@ -382,11 +396,13 @@ internal sealed class ConnectionLibraryPanel : UserControl
         {
             await StatusRefreshRequested();
             RefreshConnectionQuality();
+            if (!IsDisposed && !Disposing && _statusLabel.Text == RefreshFailureMessage)
+                ShowStatus(null);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             if (!IsDisposed && !Disposing)
-                ShowStatus("状态刷新失败，请稍后重试。");
+                ShowStatus(RefreshFailureMessage);
         }
         finally
         {
@@ -417,7 +433,7 @@ internal sealed class ConnectionLibraryPanel : UserControl
         _viewMode = ParseViewMode(layout.ViewMode);
         _connections.Clear();
         _connections.AddRange(ApplySavedOrder(RecentConnectionsService.LoadAll(), layout.Order));
-        SetComboBoxViewMode();
+        UpdateViewButtons();
         RenderConnections();
     }
 
@@ -479,15 +495,23 @@ internal sealed class ConnectionLibraryPanel : UserControl
         return true;
     }
 
-    public void ShowStatus(string? message)
+    public void ShowStatus(string? message) => ShowNotice(message, UiDesignTokens.Danger, UiDesignTokens.DangerSoft);
+
+    internal void ShowInformation(string message) => ShowNotice(message, UiDesignTokens.TextPrimary, UiDesignTokens.AccentSoft);
+
+    internal void ShowWarning(string message) => ShowNotice(message, UiDesignTokens.Warning, UiDesignTokens.WarningSoft);
+
+    private void ShowNotice(string? message, Color ink, Color background)
     {
         _statusLabel.Text = message ?? string.Empty;
-        _statusLabel.Visible = !string.IsNullOrWhiteSpace(message);
+        _statusLabel.ForeColor = ink;
+        _statusBar.BackColor = background;
+        _toolTips.SetToolTip(_statusLabel, message);
+        _statusRow.Visible = !string.IsNullOrWhiteSpace(message);
     }
 
     private void RenderConnections()
     {
-        ConfigureItemsPanel();
         _itemsPanel.SuspendLayout();
         try
         {
@@ -529,20 +553,25 @@ internal sealed class ConnectionLibraryPanel : UserControl
             }
 
             _countLabel.Text = string.IsNullOrWhiteSpace(query)
-                ? $"{_connections.Count} 台设备 · 拖动卡片可调整顺序"
-                : $"找到 {visibleConnections.Count} 台设备 · 清空搜索后可拖动排序";
+                ? $"{_connections.Count} 台设备"
+                : $"找到 {visibleConnections.Count} 台设备，共 {_connections.Count} 台";
 
-            _emptyPanel.Visible = visibleConnections.Count == 0;
-            _itemsPanel.Visible = visibleConnections.Count > 0;
+            var empty = visibleConnections.Count == 0;
+            _emptyPanel.Visible = empty;
+            _itemsPanel.Visible = !empty;
+            ConfigureItemsPanel();
             UpdateCardSizes();
             RefreshConnectionQuality();
-            if (_emptyPanel.Visible)
+            if (empty)
             {
-                var hasConnections = _connections.Count > 0;
-                _emptyTitleLabel.Text = hasConnections ? "没有匹配的设备" : "还没有保存的远程设备";
-                _emptyHintLabel.Text = hasConnections
-                    ? "换一个关键词试试，或清空搜索查看全部设备。"
-                    : "点击右上角“新建设备”，或者连接一次设备后，它会自动出现在这里。";
+                var filtering = _searchBox.TextLength > 0;
+                _emptyTitleLabel.Text = filtering ? "没有匹配的设备" : "还没有保存的远程设备";
+                _emptyHintLabel.Text = filtering
+                    ? "试试设备名称、地址或用户名。"
+                    : "添加常用设备，保存后可从控制台直接连接。";
+                _emptyActionButton.Text = filtering ? "清空搜索" : "新建设备";
+                _emptyActionButton.Glyph = filtering ? ModernGlyph.Clear : ModernGlyph.Add;
+                _emptyActionButton.Invalidate();
             }
         }
         finally
@@ -554,7 +583,7 @@ internal sealed class ConnectionLibraryPanel : UserControl
 
     private void ConfigureItemsPanel()
     {
-        _listHeader.Visible = _viewMode == ConnectionLibraryViewMode.List;
+        _listHeader.Visible = _viewMode == ConnectionLibraryViewMode.List && _itemsPanel.Controls.Count > 0;
         _itemsPanel.FlowDirection = _viewMode == ConnectionLibraryViewMode.Cards
             ? FlowDirection.LeftToRight : FlowDirection.TopDown;
         _itemsPanel.WrapContents = _viewMode == ConnectionLibraryViewMode.Cards;
@@ -565,17 +594,37 @@ internal sealed class ConnectionLibraryPanel : UserControl
         if (!_emptyPanel.Visible)
             return;
 
-        var centerY = Math.Max(30, (_emptyPanel.ClientSize.Height - 110) / 2);
-        _emptyTitleLabel.SetBounds(20, centerY, Math.Max(0, _emptyPanel.ClientSize.Width - 40), 50);
-        _emptyHintLabel.SetBounds(20, centerY + 52, Math.Max(0, _emptyPanel.ClientSize.Width - 40), 55);
+        var width = Math.Max(1, Math.Min(Px(510), _emptyPanel.ClientSize.Width - Px(32)));
+        var height = Px(144);
+        var top = Math.Clamp((_emptyPanel.Height - height) / 3, Px(12), Px(54));
+        _emptyCard.SetBounds((_emptyPanel.Width - width) / 2, top, width, height);
+        _emptyTitleLabel.SetBounds(Px(14), Px(15), Math.Max(1, width - Px(28)), Px(34));
+        _emptyHintLabel.SetBounds(Px(14), Px(53), Math.Max(1, width - Px(28)), Px(34));
+        _emptyActionButton.SetBounds((width - Px(116)) / 2, Px(89), Px(116), Px(UiDesignTokens.ControlHeight));
     }
 
-    private void ViewModeComboBox_SelectedIndexChanged(object? sender, EventArgs e)
+    internal bool TryHandleSearchShortcut(Keys keyData)
     {
-        if (_suppressViewModeEvent || _viewModeComboBox.SelectedItem is not ViewModeItem item)
-            return;
+        if (!Visible || !Enabled) return false;
+        if (keyData == (Keys.Control | Keys.F))
+        {
+            _searchBox.Focus();
+            _searchBox.SelectAll();
+            return true;
+        }
+        if (keyData != Keys.Escape || _searchBox.TextLength == 0) return false;
+        _searchShell.Clear();
+        return true;
+    }
 
-        _viewMode = item.Mode;
+    protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        => TryHandleSearchShortcut(keyData) || base.ProcessCmdKey(ref msg, keyData);
+
+    private void ChangeViewMode(ConnectionLibraryViewMode mode)
+    {
+        if (_viewMode == mode) return;
+
+        _viewMode = mode;
         UpdateViewButtons();
         PersistLayout();
         _itemsPanel.SuspendLayout();
@@ -592,41 +641,17 @@ internal sealed class ConnectionLibraryPanel : UserControl
         }
     }
 
-    private void SetComboBoxViewMode()
-    {
-        _suppressViewModeEvent = true;
-        try
-        {
-            for (var index = 0; index < _viewModeComboBox.Items.Count; index++)
-            {
-                if (_viewModeComboBox.Items[index] is ViewModeItem item && item.Mode == _viewMode)
-                {
-                    _viewModeComboBox.SelectedIndex = index;
-                    UpdateViewButtons();
-                    return;
-                }
-            }
-        }
-        finally
-        {
-            _suppressViewModeEvent = false;
-        }
-    }
-
     private void UpdateViewButtons()
     {
-        for (var i = 0; i < _viewButtons.Count; i++)
+        foreach (var (mode, button) in _viewButtons)
         {
-            var selected = i == _viewModeComboBox.SelectedIndex;
-            _viewButtons[i].Selected = selected;
-            _viewButtons[i].Invalidate();
+            button.Selected = mode == _viewMode;
+            button.AccessibleDescription = button.Selected ? "当前视图" : null;
         }
     }
 
     private void UpdateCardSizes()
     {
-        _listHeader?.Invalidate();
-        int Px(int value) => (int)Math.Round(value * DeviceDpi / 96.0);
         // Divide the full viewport among the responsive columns.
         var available = _itemsPanel.ClientSize.Width - _itemsPanel.Padding.Horizontal;
         var columns = _viewMode == ConnectionLibraryViewMode.Cards
@@ -637,8 +662,17 @@ internal sealed class ConnectionLibraryPanel : UserControl
         {
             var cellWidth = available / columns + (index++ % columns < available % columns ? 1 : 0);
             card.Width = Math.Max(minimumWidth, cellWidth - card.Margin.Horizontal);
-            if (_listHeader != null) _listHeader.ItemWidth = card.Width;
+            if (_viewMode == ConnectionLibraryViewMode.List && _listHeader != null)
+                _listHeader.ItemWidth = card.Width;
         }
+        UpdateListHeaderScroll();
+        _listHeader?.Invalidate();
+    }
+
+    private void UpdateListHeaderScroll()
+    {
+        if (_listHeader != null)
+            _listHeader.HorizontalOffset = _itemsPanel.AutoScrollPosition.X;
     }
 
     protected override void OnDpiChangedAfterParent(EventArgs e)
@@ -685,6 +719,7 @@ internal sealed class ConnectionLibraryPanel : UserControl
         {
             _qualityRefreshTimer.Stop();
             _qualityRefreshTimer.Dispose();
+            _toolTips.Dispose();
         }
         base.Dispose(disposing);
     }
@@ -770,12 +805,7 @@ internal sealed class ConnectionLibraryPanel : UserControl
             .Where(host => !string.IsNullOrWhiteSpace(host)));
     }
 
-    private void SaveOrder()
-    {
-        PersistLayout();
-        if (string.IsNullOrWhiteSpace(_searchBox.Text))
-            _countLabel.Text = $"{_connections.Count} 台设备 · 拖动卡片可调整顺序";
-    }
+    private void SaveOrder() => PersistLayout();
 
     private void PersistLayout()
     {
@@ -784,7 +814,7 @@ internal sealed class ConnectionLibraryPanel : UserControl
         layout.Order = _connections.Select(connection => connection.Hostname ?? string.Empty)
             .Where(host => !string.IsNullOrWhiteSpace(host)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         layout.Pinned = _pinnedHosts.ToList();
-        if (!_writeLayout(layout)) ShowStatus("列表已更新，但未能保存置顶或排序设置，请检查数据目录写入权限。");
+        if (!_writeLayout(layout)) ShowWarning("设备视图或排序已更新，但未能保存。请检查数据目录的写入权限。");
     }
 
     private void Card_PinToggled(ConnectionCardControl card)
@@ -846,7 +876,7 @@ internal sealed class ConnectionLibraryPanel : UserControl
     }
 
     private static ConnectionLibraryViewMode ParseViewMode(string? value)
-        => Enum.TryParse<ConnectionLibraryViewMode>(value, true, out var mode)
+        => Enum.TryParse<ConnectionLibraryViewMode>(value, true, out var mode) && Enum.IsDefined(mode)
             ? mode
             : ConnectionLibraryViewMode.Cards;
 
@@ -858,14 +888,10 @@ internal sealed class ConnectionLibraryPanel : UserControl
             // otherwise appear indented relative to the smaller headings.
             TextRenderer.DrawText(e.Graphics, Text, Font, ClientRectangle, ForeColor,
                 TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.NoPadding |
-                TextFormatFlags.SingleLine);
+                TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         }
     }
 
-    private sealed record ViewModeItem(ConnectionLibraryViewMode Mode, string Text)
-    {
-        public override string ToString() => Text;
-    }
 }
 
 

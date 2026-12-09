@@ -26,7 +26,7 @@ internal sealed class GlobalSettingsForm : Form
         SuspendLayout();
         Text = "全局设置 · PureRDP";
         Icon = Properties.Resources.AppIcon;
-        Font = new Font("Microsoft YaHei UI", 9.5F);
+        Font = new Font(UiDesignTokens.FontFamily, 9.5F);
         AutoScaleMode = AutoScaleMode.Dpi;
         // Give the settings surface enough room for the log tables and the
         // future settings pages without forcing dense, clipped controls.
@@ -35,16 +35,44 @@ internal sealed class GlobalSettingsForm : Form
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = UiDesignTokens.PageBackground;
         var shell = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 3 };
-        shell.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 176));
+        shell.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 184));
         shell.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         shell.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
         shell.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         shell.RowStyles.Add(new RowStyle(SizeType.Absolute, 60));
-        var heading = new Label { Dock = DockStyle.Fill, Text = "PureRDP  /  全局设置", Padding = new Padding(20, 10, 0, 0), Font = new Font(Font.FontFamily, 11F, FontStyle.Bold), ForeColor = UiDesignTokens.TextPrimary, BackColor = UiDesignTokens.HeroSky };
+        var heading = new Label
+        {
+            Dock = DockStyle.Fill,
+            Margin = Padding.Empty,
+            Text = "全局设置",
+            Padding = new Padding(20, 0, 0, 0),
+            Font = new Font(Font.FontFamily, 12F, FontStyle.Bold),
+            ForeColor = UiDesignTokens.TextPrimary,
+            TextAlign = ContentAlignment.MiddleLeft,
+        };
         shell.Controls.Add(heading, 0, 0);
         shell.SetColumnSpan(heading, 2);
-        var navigation = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(8, 16, 8, 16), AutoScroll = true, BackColor = UiDesignTokens.PageBackground };
-        _content = new Panel { Dock = DockStyle.Fill, Padding = new Padding(22, 20, 20, 12), AutoScroll = false, BackColor = UiDesignTokens.Surface };
+        var navigation = new BufferedFlowLayoutPanel
+        {
+            Name = "SettingsNavigation",
+            AccessibleName = "设置分类",
+            AccessibleRole = AccessibleRole.Grouping,
+            Dock = DockStyle.Fill,
+            FlowDirection = FlowDirection.TopDown,
+            WrapContents = false,
+            Padding = new Padding(10, 8, 10, 16),
+            Margin = Padding.Empty,
+            AutoScroll = true,
+            BackColor = UiDesignTokens.PageBackground,
+            TabIndex = 0,
+        };
+        _content = new RoundedSurfacePanel
+        {
+            Dock = DockStyle.Fill,
+            Padding = new Padding(24, 20, 20, 12),
+            Margin = new Padding(0, 0, 12, 0),
+            TabIndex = 1,
+        };
         shell.Controls.Add(navigation, 0, 1);
         shell.Controls.Add(_content, 1, 1);
         AddPage(navigation, new WindowSettingsPage(settings.Windows));
@@ -56,7 +84,8 @@ internal sealed class GlobalSettingsForm : Form
         AddPage(navigation, new DataStorageSettingsPage());
         AddPage(navigation, new FileOpeningSettingsPage(settings.RdpProxy));
         AddPage(navigation, new AboutSettingsPage());
-        var footer = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(20, 8, 20, 8), ColumnCount = 5, RowCount = 1, BackColor = UiDesignTokens.Surface };
+        var footer = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(20, 8, 12, 8),
+            Margin = Padding.Empty, ColumnCount = 5, RowCount = 1, BackColor = UiDesignTokens.PageBackground, TabIndex = 2 };
         footer.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         footer.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 110));
@@ -104,7 +133,17 @@ internal sealed class GlobalSettingsForm : Form
         page.Visible = false;
         SettingsPageDesign.Apply(page);
         _content.Controls.Add(page);
-        var button = new ModernButton { Text = page.Title, Width = 154, Height = 36, Bordered = false, Margin = new Padding(0, 0, 0, 4) };
+        var button = new ModernButton
+        {
+            Text = page.Title,
+            Width = 156,
+            Height = UiDesignTokens.ControlHeight,
+            Bordered = false,
+            Margin = new Padding(0, 0, 0, 4),
+            SelectionMark = ModernSelectionMark.LeadingBar,
+            TextAlign = ContentAlignment.MiddleLeft,
+            TabIndex = _pages.Count - 1,
+        };
         button.Click += (_, _) => SelectPage(page);
         page.NavigationButton = button;
         navigation.Controls.Add(button);
@@ -117,8 +156,9 @@ internal sealed class GlobalSettingsForm : Form
             foreach (var page in _pages)
             {
                 page.Visible = page == selected;
-                page.NavigationButton!.Selected = page == selected;
-                page.NavigationButton.Invalidate();
+                var button = page.NavigationButton!;
+                button.Selected = page == selected;
+                button.AccessibleDescription = button.Selected ? "当前设置页" : null;
             }
         }
         finally

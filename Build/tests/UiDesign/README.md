@@ -21,9 +21,10 @@ animation phases and timer stop/resume for minimize, completion and disposal.
 Loading-panel snapshots are captured directly to avoid Form.DrawToBitmap
 printing the native RDP sibling over its foreground overlay.
 
-File-opening checks cover the console entry's event dispatch and toolbar
-geometry at four window widths, plus both settings actions. Tests never open
-the file chooser or Windows Default Apps, and never change file associations.
+Console checks cover all commands at five window widths, settings and file
+event dispatch, search focus and clearing, and dismissible notices. The
+file-opening settings checks cover both registration actions without opening
+the file chooser or Windows Default Apps or changing file associations.
 
 Screenshots are actual WinForms controls, not mockups. They do not establish
 real RDP shortcut behavior, performance, every monitor's DPI or accessibility

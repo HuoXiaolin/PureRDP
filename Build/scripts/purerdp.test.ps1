@@ -2,6 +2,7 @@ param(
     [string]$version = '', [string]$Dotnet = '',
     [ValidateSet('All', 'UpdateCheck', 'RdpHistory', 'ShortcutFirstPress', 'WindowMinimize', 'DisplaySizing', 'ShutdownDisconnect', 'StatusRefresh', 'UiDesign', 'Favorites', 'DailyVersion')]
     [string]$Suite = 'All',
+    [switch]$DocumentationScreenshots,
     [switch]$DesktopIsolated
 )
 $ErrorActionPreference = 'Stop'
@@ -12,6 +13,7 @@ if (-not ('PureRdpTestDesktop' -as [type])) { Add-Type -Path (Join-Path $PSScrip
 if (-not $DesktopIsolated) {
     $arguments = @('-NoLogo', '-NoProfile', '-NonInteractive', '-File', $PSCommandPath, '-DesktopIsolated', '-Dotnet', $script:DotnetCommand, '-Suite', $Suite)
     if ($version) { $arguments += @('-version', $version) }
+    if ($DocumentationScreenshots) { $arguments += '-DocumentationScreenshots' }
     $exitCode = [PureRdpTestDesktop]::Run((Join-Path $PSHOME 'pwsh.exe'), $arguments, $repo)
     if ($exitCode -ne 0) { throw "Isolated regressions failed (exit $exitCode); see test output and TestResults." }
     $global:LASTEXITCODE = 0
@@ -25,6 +27,11 @@ Push-Location $repo
 try {
     & "$PSScriptRoot/purerdp.build.ps1" -version $version -Dotnet $script:DotnetCommand
     if ($LASTEXITCODE -ne 0) { throw 'Application build failed.' }
+    if ($DocumentationScreenshots) {
+        & $script:DotnetCommand run --project (Join-Path $repo 'Build/tools/Screenshots/Screenshots.csproj') -c Release --no-launch-profile
+        if ($LASTEXITCODE -ne 0) { throw 'Documentation screenshot generation failed.' }
+        return
+    }
     $reports = if ($Suite -eq 'All') { Join-Path $repo 'outputs\ci-tests\TestResults' }
         else { Join-Path $repo "outputs\ci-tests\SelectedSuite-$Suite" }
     New-Item -ItemType Directory -Path $reports -Force | Out-Null

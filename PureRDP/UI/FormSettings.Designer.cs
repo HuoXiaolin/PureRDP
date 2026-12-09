@@ -73,9 +73,9 @@ namespace PureRDP.UI
             lbCredentialSave = new System.Windows.Forms.LinkLabel();
             lblUsername = new System.Windows.Forms.Label();
             lblHostname = new System.Windows.Forms.Label();
-            btnSaveAs = new System.Windows.Forms.Button();
-            btnSave = new System.Windows.Forms.Button();
-            btnCancel = new System.Windows.Forms.Button();
+            btnSaveAs = new ModernButton();
+            btnSave = new ModernButton();
+            btnCancel = new ModernButton();
             grpExperience = new SettingsGroupBox();
             tbBadgeColor = new System.Windows.Forms.TextBox();
             panelBadgeColor = new System.Windows.Forms.Panel();
@@ -83,7 +83,7 @@ namespace PureRDP.UI
             chkPinConnectionBar = new SettingsCheckBox();
             chkDisplayConnectionBar = new SettingsCheckBox();
             lbBadgeColor = new System.Windows.Forms.Label();
-            btnConnect = new System.Windows.Forms.Button();
+            btnConnect = new ModernButton();
             grpServerAuthentication.SuspendLayout();
             grpRedirection.SuspendLayout();
             grpDisplay.SuspendLayout();
@@ -554,7 +554,6 @@ namespace PureRDP.UI
             btnSaveAs.Size = new System.Drawing.Size(91, 23);
             btnSaveAs.TabIndex = 7;
             btnSaveAs.Text = "另存为…";
-            btnSaveAs.UseVisualStyleBackColor = true;
             btnSaveAs.Click += btnSaveAs_Click;
             // 
             // btnSave
@@ -565,7 +564,6 @@ namespace PureRDP.UI
             btnSave.Size = new System.Drawing.Size(75, 23);
             btnSave.TabIndex = 8;
             btnSave.Text = "保存";
-            btnSave.UseVisualStyleBackColor = true;
             btnSave.Click += btnSave_Click;
             // 
             // btnCancel
@@ -577,7 +575,6 @@ namespace PureRDP.UI
             btnCancel.Size = new System.Drawing.Size(75, 23);
             btnCancel.TabIndex = 6;
             btnCancel.Text = "取消";
-            btnCancel.UseVisualStyleBackColor = true;
             // 
             // grpExperience
             // 
@@ -657,7 +654,6 @@ namespace PureRDP.UI
             btnConnect.Size = new System.Drawing.Size(75, 23);
             btnConnect.TabIndex = 5;
             btnConnect.Text = "连接";
-            btnConnect.UseVisualStyleBackColor = true;
             // 
             // FormSettings
             // 
@@ -731,9 +727,9 @@ namespace PureRDP.UI
         private System.Windows.Forms.CheckBox chkEnableCredSsp;
         private System.Windows.Forms.Label lblUsername;
         private System.Windows.Forms.Label lblHostname;
-        private System.Windows.Forms.Button btnSaveAs;
-        private System.Windows.Forms.Button btnSave;
-        private System.Windows.Forms.Button btnCancel;
+        private ModernButton btnSaveAs;
+        private ModernButton btnSave;
+        private ModernButton btnCancel;
         private System.Windows.Forms.Label lblHeight;
         private System.Windows.Forms.Label lblSizing;
         private System.Windows.Forms.ComboBox cmbWidth;
@@ -741,7 +737,7 @@ namespace PureRDP.UI
         private System.Windows.Forms.GroupBox grpExperience;
         private System.Windows.Forms.CheckBox chkPinConnectionBar;
         private System.Windows.Forms.CheckBox chkDisplayConnectionBar;
-        private System.Windows.Forms.Button btnConnect;
+        private ModernButton btnConnect;
         private System.Windows.Forms.LinkLabel lbCredentialSave;
         private System.Windows.Forms.LinkLabel lbCredentialRemove;
         private System.Windows.Forms.TextBox tbPassword;

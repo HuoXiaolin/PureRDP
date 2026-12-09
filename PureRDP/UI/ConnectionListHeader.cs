@@ -1,4 +1,5 @@
 using System;
+using System.ComponentModel;
 using System.Drawing;
 using System.Windows.Forms;
 namespace PureRDP.UI;
@@ -18,6 +19,18 @@ internal static class ConnectionListColumns
 internal sealed class ConnectionListHeader : Control
 {
     internal int ItemWidth;
+    private int _horizontalOffset;
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    internal int HorizontalOffset
+    {
+        get => _horizontalOffset;
+        set
+        {
+            if (_horizontalOffset == value) return;
+            _horizontalOffset = value;
+            Invalidate();
+        }
+    }
     internal ConnectionListHeader() {
         SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
             ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
@@ -37,12 +50,12 @@ internal sealed class ConnectionListHeader : Control
         var titles = new[] { "设备名称", "地址 / 端口", "用户名", "上次连接", "连接质量" };
         for (var i = 0; i < titles.Length; i++) {
             if (widths[i] <= 0) continue;
-            TextRenderer.DrawText(e.Graphics, titles[i], Font, new Rectangle(Px(x), 0, Px(widths[i]), Height),
+            TextRenderer.DrawText(e.Graphics, titles[i], Font, new Rectangle(Px(x) + _horizontalOffset, 0, Px(widths[i]), Height),
                 UiDesignTokens.TextSecondary, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
             x += widths[i] + 8;
         }
         TextRenderer.DrawText(e.Graphics, "操作", Font,
-            new Rectangle(Px(cardWidth - 246 + 22), 0, Px(168), Height), UiDesignTokens.TextSecondary,
+            new Rectangle(Px(cardWidth - 246 + 22) + _horizontalOffset, 0, Px(168), Height), UiDesignTokens.TextSecondary,
             TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
     }
 }

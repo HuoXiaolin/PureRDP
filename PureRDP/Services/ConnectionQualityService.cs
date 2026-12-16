@@ -129,6 +129,28 @@ internal readonly record struct ConnectionProbeResult(bool Success, long Latency
 /// </summary>
 internal static class ConnectionQualityProbe
 {
+    // On Windows, repeated SendPingAsync calls can accumulate event handles
+    // until finalization, even when Ping is disposed. Bound blocking workers
+    // across previews and tabs, and keep ownership until Send actually exits.
+    private static readonly SemaphoreSlim PingSlots = new(8, 8);
+
+    private static async Task<PingReply> SendPingOnWorkerAsync(string host, CancellationToken token)
+    {
+        await PingSlots.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            return await Task.Run(() =>
+            {
+                using var ping = new Ping();
+                return ping.Send(host, 1200);
+            }, token).ConfigureAwait(false);
+        }
+        finally
+        {
+            PingSlots.Release();
+        }
+    }
+
     internal static async Task<ConnectionProbeResult?> ProbeAsync(
         ConnectionSettings settings, CancellationToken cancellationToken = default)
     {
@@ -137,9 +159,10 @@ internal static class ConnectionQualityProbe
 
         try
         {
-            using var ping = new Ping();
-            var reply = await ping.SendPingAsync(host, 1200).WaitAsync(cancellationToken)
-                .ConfigureAwait(true);
+            cancellationToken.ThrowIfCancellationRequested();
+            var reply = await SendPingOnWorkerAsync(host, cancellationToken)
+                .WaitAsync(cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
             if (reply.Status == IPStatus.Success)
                 return new ConnectionProbeResult(true, Math.Max(1, reply.RoundtripTime));
         }
@@ -152,6 +175,7 @@ internal static class ConnectionQualityProbe
             // Fall through to the RDP-port probe for ICMP-blocked hosts.
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
         try
         {
             using var client = new TcpClient();

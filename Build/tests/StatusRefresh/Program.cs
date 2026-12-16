@@ -16,11 +16,44 @@ internal static class Program
     [STAThread]
     private static void Main()
     {
+        CheckProbeHandles().GetAwaiter().GetResult();
         CheckScanner();
         CheckLanDiscovery();
         CheckButton();
         CheckDisconnectedSampling();
-        Console.WriteLine($"PASS: {_checks} status-refresh checks; loopback TCP and offscreen controls only.");
+        Console.WriteLine($"PASS: {_checks} status-refresh checks; loopback ICMP/TCP and offscreen controls only.");
+    }
+
+    private static async Task CheckProbeHandles()
+    {
+        var method = AppAssembly.GetType("PureRDP.Services.ConnectionQualityProbe")!
+            .GetMethod("ProbeAsync", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var settings = Settings("127.0.0.1");
+        Task Probe(CancellationToken token) => (Task)method.Invoke(null, new object[] { settings, token })!;
+        using var stop = new CancellationTokenSource();
+        using var process = Process.GetCurrentProcess();
+        for (int i = 0; i < 100; i++) await Probe(stop.Token);
+        process.Refresh();
+        int baseline = process.HandleCount, peak = baseline;
+        for (int i = 1; i <= 600; i++)
+        {
+            var probe = Probe(stop.Token);
+            await probe;
+            if (i % 25 != 0) continue;
+            var result = probe.GetType().GetProperty("Result")!.GetValue(probe)!;
+            Check((bool)result.GetType().GetProperty("Success")!.GetValue(result)!,
+                "Loopback quality probes must succeed.");
+            process.Refresh();
+            peak = Math.Max(peak, process.HandleCount);
+        }
+        Console.WriteLine($"600 quality probes: baseline={baseline}, peak={peak}, final={process.HandleCount}");
+        Check(peak - baseline < 64, "Repeated quality probes accumulated Windows handles.");
+        stop.Cancel();
+        var canceled = Probe(stop.Token);
+        try { await canceled; }
+        catch (OperationCanceledException) { }
+        Check(canceled.IsCanceled, "Canceled probes must not fall back to TCP.");
+        await Probe(CancellationToken.None);
     }
 
     private static object Invoke(object target, string method, params object?[] args)

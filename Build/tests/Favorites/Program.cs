@@ -90,12 +90,27 @@ internal static class Program
             screenshot.Save(Path.Combine("outputs", "ui-review", "FourCompactCards.png"));
         }
         Console.WriteLine($"Four-card console: DPI={panel.DeviceDpi}; client={host.ClientSize}; card={tiles[0].Size}; all four visible.");
+        host.ClientSize = new Size(Px(731), Px(544));
+        Application.DoEvents();
+        var toolbar = panel.Controls.Find("ConsoleToolbar", true).Single();
+        Check(toolbar.Controls.Cast<Control>().Select(item => item.Top).Distinct().Count() == 1,
+            "The 914px console at 125% must keep all toolbar actions on one row.");
+        Check(tiles.GroupBy(tile => tile.Top).Select(row => row.Count()).SequenceEqual(new[] { 2, 2 }) &&
+            tiles.All(tile => grid.ClientRectangle.Contains(tile.Bounds)),
+            "The narrow four-device console must keep both rows visible after resizing.");
+        using (var narrow = new Bitmap(panel.Width, panel.Height))
+        {
+            panel.DrawToBitmap(narrow, panel.ClientRectangle);
+            narrow.Save(Path.Combine("outputs", "ui-review", "NarrowConsole.png"));
+        }
+        Check(!grid.VerticalScroll.Visible && !grid.HorizontalScroll.Visible,
+            $"Resizing must not leave stale scrollbars. Client={grid.ClientSize}, display={grid.DisplayRectangle}");
         host.ClientSize = new Size(1160, 800);
         void Fill(Control target) { var connections = (IList)Field(target, "_connections"); connections.Clear(); foreach (var device in devices) connections.Add(device); Call(target, "RenderConnections"); }
         Fill(panel);
         var original = Cards(panel);
         foreach (var view in new[] { 0, 1, 2 })
-        foreach (var viewport in new[] { 420, 900, 1400 })
+        foreach (var viewport in new[] { 420, 900, 914, 1400 })
         {
             ClickView(panel, view);
             host.ClientSize = new Size(viewport, 800);
@@ -105,7 +120,7 @@ internal static class Program
             var flow = (Control)Field(panel, "_itemsPanel");
             var rows = Cards(panel);
             var availableWidth = flow.ClientSize.Width - flow.Padding.Horizontal;
-            var columnCount = view == 0 ? Math.Clamp(availableWidth / Px(360), 1, 3) : 1;
+            var columnCount = view == 0 ? (availableWidth >= 3 * Px(360) ? 3 : availableWidth >= 2 * Px(320) ? 2 : 1) : 1;
             var rowIndex = 0;
             foreach (var row in rows)
             {

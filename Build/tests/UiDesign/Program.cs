@@ -329,7 +329,7 @@ internal static class Program
         library.GetType().GetEvent("GlobalSettingsRequested")!.AddEventHandler(library, (Action)(() => settingsRequests++));
         ((Button)library.Controls.Find("GlobalSettingsButton", true).Single()).PerformClick();
         Check(settingsRequests == 1, "Toolbar settings must route to the existing settings window.");
-        foreach (var headerWidth in new[] { 360, 420, 640, 1080, 1280 })
+        foreach (var headerWidth in new[] { 360, 420, 640, 900, 914, 1080, 1280 })
         {
             canvas.ClientSize = new Size(headerWidth, 720);
             Application.DoEvents();

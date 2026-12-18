@@ -195,7 +195,27 @@ internal sealed class ConnectionLibraryPanel : UserControl
         _itemsPanel.DragEnter += ItemsPanel_DragEnter;
         _itemsPanel.DragOver += ItemsPanel_DragOver;
         _itemsPanel.DragDrop += ItemsPanel_DragDrop;
-        _itemsPanel.ClientSizeChanged += (_, _) => UpdateCardSizes();
+        var scrollLayoutQueued = false;
+        _itemsPanel.ClientSizeChanged += (_, _) =>
+        {
+            _itemsPanel.SuspendLayout();
+            try { UpdateCardSizes(); }
+            finally { _itemsPanel.ResumeLayout(true); }
+            // AutoScroll measures the old rows before FlowLayout wraps the resized cards.
+            // Recheck once after docking and scrollbar changes have settled.
+            if (scrollLayoutQueued || !_itemsPanel.IsHandleCreated ||
+                _viewMode != ConnectionLibraryViewMode.Cards) return;
+            scrollLayoutQueued = true;
+            _itemsPanel.BeginInvoke((Action)(() =>
+            {
+                try
+                {
+                    if (!_itemsPanel.IsDisposed && _viewMode == ConnectionLibraryViewMode.Cards)
+                        _itemsPanel.PerformLayout();
+                }
+                finally { scrollLayoutQueued = false; }
+            }));
+        };
         _itemsPanel.Scroll += (_, e) =>
         {
             if (e.ScrollOrientation == ScrollOrientation.HorizontalScroll && _listHeader != null)
@@ -335,9 +355,25 @@ internal sealed class ConnectionLibraryPanel : UserControl
             int[] preferredCommandWidths = [Px(104), Px(100), Px(100), Px(112)];
             var commandWidth = preferredCommandWidths.Sum() + gap * (commands.Length - 1);
             var singleRow = available >= minSearchWidth + switcherWidth + commandWidth + gutter * 2;
+            // Keep the commands together at laptop widths before wrapping.
+            if (!singleRow)
+            {
+                int[] compactWidths = [Px(96), Px(94), Px(94), Px(96)];
+                var compactWidth = compactWidths.Sum() + Px(4) * (commands.Length - 1);
+                if (available >= Px(140) + Px(132) + compactWidth + 2 * Px(6))
+                {
+                    preferredCommandWidths = compactWidths;
+                    commandWidth = compactWidth;
+                    gap = Px(4);
+                    gutter = Px(6);
+                    switcherWidth = Px(132);
+                    minSearchWidth = Px(140);
+                    singleRow = true;
+                }
+            }
             var stackViews = available < minSearchWidth + switcherWidth + gutter;
             var searchBudget = available - (stackViews ? 0 : switcherWidth + gutter) - (singleRow ? commandWidth + gutter : 0);
-            var searchWidth = Math.Min(preferredSearchWidth, searchBudget);
+            var searchWidth = singleRow ? Math.Min(preferredSearchWidth, searchBudget) : searchBudget;
             _searchShell.SetBounds(left, top, searchWidth, height);
             var viewX = singleRow ? _searchShell.Right + gutter : stackViews ? left : right - switcherWidth;
             var viewY = stackViews ? top + height + gap : top;
@@ -655,7 +691,7 @@ internal sealed class ConnectionLibraryPanel : UserControl
         // Divide the full viewport among the responsive columns.
         var available = _itemsPanel.ClientSize.Width - _itemsPanel.Padding.Horizontal;
         var columns = _viewMode == ConnectionLibraryViewMode.Cards
-            ? Math.Clamp(available / Px(360), 1, 3) : 1;
+            ? (available >= Px(360) * 3 ? 3 : available >= Px(320) * 2 ? 2 : 1) : 1;
         var minimumWidth = Px(_viewMode == ConnectionLibraryViewMode.List ? UiDesignTokens.ListCardMinimumWidth : 280);
         var index = 0;
         foreach (var card in _itemsPanel.Controls.OfType<ConnectionCardControl>())

@@ -11,6 +11,8 @@ internal static class Program
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32.dll")] private static extern bool IsZoomed(IntPtr window);
     [DllImport("user32.dll")] private static extern IntPtr GetCapture();
+    [DllImport("user32.dll")] private static extern IntPtr GetFocus();
+    [DllImport("user32.dll")] private static extern IntPtr GetActiveWindow();
     [DllImport("user32.dll")] private static extern IntPtr WindowFromPoint(Point point);
     [DllImport("user32.dll")] private static extern bool GetLayeredWindowAttributes(IntPtr window, out uint color, out byte alpha, out uint flags);
     [DllImport("user32.dll")] private static extern IntPtr SendMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
@@ -114,6 +116,7 @@ internal static class Program
         typeof(FormRdpClient).GetField("_roundedConnectionCorners", Members)!.SetValue(first, true);
         Call(first, "PositionWindowChrome");
         Check(visibleGrip.Size == new Size(5, 5), "Resize corner must be approximately one third of its previous dimensions.");
+        TestHoverTransitions(first, manager);
         using (var cornerSurface = (Bitmap)Call(visibleGrip, "CreateSurfaceBitmap"))
             Check(cornerSurface.GetPixel(0, 0).A is > 0 and <= 32, "Resize corner must be nearly transparent but retain native input.");
         var nativePoint = visibleGrip.PointToScreen(new Point(2, 2));
@@ -1231,6 +1234,65 @@ internal static class Program
         Call(service, "SetFullScreen", false, true);
         Check(strip.Visible && grips.Cast<Form>().All(grip => grip.Visible),
             "Leaving fullscreen must restore the configured bar and resize grips in the normal window.");
+    }
+
+    private static void TestHoverTransitions(FormRdpClient session, FormRdpClient manager)
+    {
+        var rail = (Form)Field(session, "_glassChromeStrip");
+        var preference = typeof(FormRdpClient).GetField("_globalControlBarPosition", Members)!;
+        var saved = preference.GetValue(manager);
+        var frames = new List<Rectangle>();
+        void Track(object? sender, EventArgs e) => frames.Add(rail.Bounds);
+        var transient = 0;
+        var lostHits = 0;
+        var ownerBounds = session.Bounds;
+        rail.SizeChanged += Track;
+        try
+        {
+            foreach (var edge in new[] { "Top", "Right", "Bottom", "Left" })
+            {
+                preference.SetValue(manager, Enum.Parse(preference.FieldType, edge));
+                Call(session, "PositionWindowChrome");
+                Call(rail, "SetExpanded", false);
+                var collapsed = rail.Bounds;
+                foreach (var x in new[] { collapsed.Left, collapsed.Right - 1 })
+                foreach (var y in new[] { collapsed.Top, collapsed.Bottom - 1 })
+                    Check(WindowFromPoint(new Point(x, y)) == rail.Handle,
+                        $"A {edge} rail corner must not pass hover to the remote desktop.");
+                var focus = GetFocus();
+                var active = GetActiveWindow();
+                var capture = GetCapture();
+                for (var i = 0; i < 12; i++)
+                {
+                    var local = new Point(rail.Width / 2, rail.Height / 2);
+                    var point = rail.PointToScreen(local);
+                    frames.Clear();
+                    Check(SendMessage(rail.Handle, 0x0020, rail.Handle, Packed(new Point(-2, 0x0200))) == (IntPtr)1,
+                        "The rail must handle stale cursor hit codes locally.");
+                    SendMessage(rail.Handle, 0x0200, IntPtr.Zero, Packed(local));
+                    Check(rail.Bounds.Contains(collapsed) && rail.Bounds != collapsed,
+                        $"A pointer move alone must expand the {edge} rail around its original target.");
+                    transient += frames.Count(frame => frame != rail.Bounds);
+                    if (WindowFromPoint(point) != rail.Handle) lostHits++;
+                    SendMessage(rail.Handle, 0x02A3, IntPtr.Zero, IntPtr.Zero); // WM_MOUSELEAVE
+                    frames.Clear();
+                    Call(rail, "SetExpanded", false);
+                    transient += frames.Count(frame => frame != collapsed);
+                    if (WindowFromPoint(point) != rail.Handle) lostHits++;
+                    Check(rail.Bounds == collapsed && session.Bounds == ownerBounds &&
+                        GetFocus() == focus && GetActiveWindow() == active && GetCapture() == capture,
+                        "Hover must preserve owner bounds, activation, keyboard focus and pointer capture.");
+                }
+            }
+            Console.WriteLine($"Hover: 48 cycles, misplaced size events={transient}, lost hits={lostHits}");
+            Check(transient == 0 && lostHits == 0, "Hover must resize directly at the final anchored location.");
+        }
+        finally
+        {
+            rail.SizeChanged -= Track;
+            preference.SetValue(manager, saved);
+            Call(session, "PositionWindowChrome");
+        }
     }
 
     private static void TestCollapsedRail()

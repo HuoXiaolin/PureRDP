@@ -58,7 +58,7 @@ internal sealed class GlassWindowControlStrip : Form
         };
     }
     public event EventHandler? ManagementRequested, MinimizeRequested, MaximizeRequested, CloseRequested;
-    public event EventHandler? ToggleFullScreenRequested, ExpandedChanged;
+    public event EventHandler? ToggleFullScreenRequested;
     public bool IsExpanded => _isExpanded;
     internal int LastCompositionError { get; private set; }
     protected override bool ShowWithoutActivation => true;
@@ -85,22 +85,44 @@ internal sealed class GlassWindowControlStrip : Form
     }
     internal void SetPosition(ControlBarPosition position)
     {
-        if (_position == position || _resizeCorner.HasValue) return;
-        _position = position;
-        _hovered = _pressed = -1;
-        Size = _isExpanded ? ExpandedSize : CollapsedSize;
-        UpdateHitRegion();
-        RenderSurface();
+        if (_resizeCorner.HasValue) return;
+        if (_position != position)
+        {
+            _position = position;
+            _hovered = _pressed = -1;
+        }
+        ApplyDockedBounds();
+    }
+
+    private void ApplyDockedBounds()
+    {
+        // Commit size and position together. A resize at the previous origin
+        // briefly exposes the underlying RDP HWND when the rail retracts.
+        var size = SurfaceSize;
+        if (Owner is not { IsHandleCreated: true, IsDisposed: false } host)
+        {
+            Size = size;
+            return;
+        }
+        var dx = Math.Max(0, host.ClientSize.Width - size.Width);
+        var dy = Math.Max(0, host.ClientSize.Height - size.Height);
+        var offset = _position switch
+        {
+            ControlBarPosition.Top => new Point(dx / 2, 0),
+            ControlBarPosition.Bottom => new Point(dx / 2, dy),
+            ControlBarPosition.Left => new Point(0, dy / 2),
+            _ => new Point(dx, dy / 2),
+        };
+        Bounds = new Rectangle(host.PointToScreen(offset), size);
     }
     internal void SetDevices(IReadOnlyList<DeviceButton> devices)
     {
         if (IsDisposed || _resizeCorner.HasValue) return;
         _devices = devices;
         _hovered = _pressed = -1;
-        if (_isExpanded) Size = ExpandedSize;
-        UpdateHitRegion();
-        ExpandedChanged?.Invoke(this, EventArgs.Empty);
-        RenderSurface();
+        if (!_isExpanded) return;
+        if (Size == ExpandedSize) RenderSurface();
+        else ApplyDockedBounds();
     }
     public void Expand() { if (_resizeCorner.HasValue) return; _collapseTimer.Stop(); SetExpanded(true); }
     public void Collapse() { if (!Bounds.Contains(Cursor.Position)) SetExpanded(false); }
@@ -109,10 +131,9 @@ internal sealed class GlassWindowControlStrip : Form
         if (_resizeCorner.HasValue || _isExpanded == value || (!value && !_autoHide)) return;
         _isExpanded = value;
         _hovered = _pressed = -1;
-        Size = value ? ExpandedSize : CollapsedSize;
-        UpdateHitRegion();
-        ExpandedChanged?.Invoke(this, EventArgs.Empty);
-        RenderSurface();
+        // OnSizeChanged updates the hit region and composites one frame.
+        // Hover must never reorder the owner, the rail or the resize grips.
+        ApplyDockedBounds();
     }
     private void CancelPendingMaximizeClick()
     {
@@ -178,8 +199,7 @@ internal sealed class GlassWindowControlStrip : Form
     }
     internal bool IsInteractivePoint(Point screenPoint)
     {
-        var point = PointToClient(screenPoint);
-        if (!Visible || IsDisposed || !ClientRectangle.Contains(point))
+        if (IsDisposed || !IsHandleCreated || !Visible || !ClientRectangle.Contains(PointToClient(screenPoint)))
             return false;
 
         // Padding belongs to the overlay too. Passing it to nested native RDP
@@ -208,6 +228,14 @@ internal sealed class GlassWindowControlStrip : Form
             var limits = Marshal.PtrToStructure<SurfaceMinMaxInfo>(m.LParam);
             limits.MinTrackSize = new Point(1, 1);
             Marshal.StructureToPtr(limits, m.LParam, false);
+            return;
+        }
+        if (m.Msg == 0x0020 && m.WParam == Handle) // WM_SETCURSOR
+        {
+            // Resolve cursor changes locally, including stale hit codes from
+            // the preceding frame. The strip has no non-client border.
+            Cursor.Current = Cursor;
+            m.Result = (IntPtr)1;
             return;
         }
         if (m.Msg == 0x0084) // Always client input; never native move/resize.
@@ -398,6 +426,9 @@ internal sealed class GlassWindowControlStrip : Form
             g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
             if (!_isExpanded && !_resizeCorner.HasValue)
             {
+                // Alpha-zero corners pass input through a layered window.
+                // Keep the full rail hittable along the screen edge.
+                g.Clear(Color.FromArgb(1, UiDesignTokens.PageBackground));
                 DrawCollapsedRail(g);
                 return bitmap;
             }

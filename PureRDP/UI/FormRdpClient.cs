@@ -866,7 +866,6 @@ public partial class FormRdpClient : Form
         _glassChromeStrip.MaximizeRequested += GlassChromeStrip_MaximizeRequested;
         _glassChromeStrip.CloseRequested += GlassChromeStrip_CloseRequested;
         _glassChromeStrip.ToggleFullScreenRequested += (_, _) => ToggleFullScreen();
-        _glassChromeStrip.ExpandedChanged += (_, _) => PositionWindowChrome();
         _glassChromeStrip.Owner = this;
         _cornerGrips = new[] { Interop.HTBOTTOMLEFT, Interop.HTBOTTOMRIGHT }
             .Select(hit => new GlassWindowControlStrip(hit) { Owner = this }).ToArray();
@@ -991,19 +990,6 @@ public partial class FormRdpClient : Form
         if (!hideControlBar)
         {
             strip.SetPosition(position);
-            var stripX = position switch
-            {
-                ControlBarPosition.Top or ControlBarPosition.Bottom => Math.Max(0, (ClientSize.Width - strip.Width) / 2),
-                ControlBarPosition.Left => 0,
-                _ => Math.Max(0, ClientSize.Width - strip.Width),
-            };
-            var stripY = position switch
-            {
-                ControlBarPosition.Top => 0,
-                ControlBarPosition.Bottom => Math.Max(0, ClientSize.Height - strip.Height),
-                _ => Math.Max(0, (ClientSize.Height - strip.Height) / 2),
-            };
-            strip.Location = PointToScreen(new Point(stripX, stripY));
             if (!strip.Visible) strip.Show(this);
             if (Form.ActiveForm == this) strip.BringToFront();
         }
